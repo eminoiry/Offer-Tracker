@@ -210,7 +210,7 @@ http://localhost:8000/dashboard
 | `/status` | Sim | Nao |
 | `/post` (forcar) | Sim | Nao |
 
-Admin definido em `.env`: `TELEGRAM_ADMIN_USERNAMES=["seu_usuario"]`
+Admin definido em `.env`: `TELEGRAM_ADMIN_USERNAMES=["seu_username"]`
 
 ### WebUI
 

@@ -9,7 +9,7 @@ from web.auth import sign_session
 
 client = TestClient(app, raise_server_exceptions=False)
 
-ADMIN_USER = "seu_usuario"
+ADMIN_USER = "seu_username"
 REGULAR_USER = "bob"
 
 
