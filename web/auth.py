@@ -162,25 +162,3 @@ def change_password(
         {u: h.decode() for u, h in users.items()}, settings
     )
     set_password_changed(username, settings)
-
-
-# ── Auto-generate admin ─────────────────────────────────────────────────────
-
-
-def ensure_admin_user(settings: Settings | None = None) -> str | None:
-    """If no users exist, create 'admin' with a random password.
-
-    Returns the generated password (to be printed once at startup),
-    or None if users already exist.
-    """
-    settings = settings or get_settings()
-    users = _load_users(settings)
-    if users:
-        return None
-
-    password = secrets.token_urlsafe(16)
-    create_user("admin", password, settings)
-
-    set_default_password_flag("admin", settings)
-
-    return password

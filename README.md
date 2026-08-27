@@ -241,25 +241,67 @@ playwright install chromium
 ### 2. Configurar `.env`
 
 ```env
+# App
+APP_NAME=Offer Tracker
+DEBUG=false
+HOST=0.0.0.0
+PORT=8000
+
+# Persistencia
+DB_PATH=data/offers.db
+
 # Telegram
 TELEGRAM_BOT_TOKEN=seu_token_aqui
 TELEGRAM_DEALS_CHANNEL_ID=@seu_canal
 TELEGRAM_ADMIN_USERNAMES=["seu_usuario"]
 
-# Shopee Open API
+# Shopee Open API (so existe o APP_ID; nao ha affiliate_id separado)
 SHOPEE_APP_ID=seu_app_id
 SHOPEE_APP_SECRET=seu_secret
-SHOPEE_AFFILIATE_ID=seu_affiliate_id
 
 # Mercado Livre
 MERCADOLIVRE_AFFILIATE_TAG=sua_tag
 MERCADOLIVRE_SESSION_PATH=data/ml_session.json
+MERCADOLIVRE_AFFILIATE_PARAM=matt_tool
+MERCADOLIVRE_AFFILIATE_TEMPLATE={url}
 
-# WebUI
-WEBUI_ADMIN_USERNAMES=["admin"]
+# WebUI (OBRIGATORIO preencher WEBUI_ADMIN_USERNAMES)
+WEBUI_ADMIN_USERNAMES=["seu_usuario"]
 WEBUI_USERS_PATH=data/webui_users.txt
 SECRET_KEY_PATH=data/.secret_key
 ```
+
+> **Seguranca**: preencha os valores somente no `.env` (gitignored). Nenhuma credencial
+> ou identificador deve ficar hardcoded no codigo — tudo e lido de `get_settings()`
+> em `config.py`. Use `.env.example` como modelo (so placeholders).
+
+#### Mapa de configuracoes (`.env` → `config.py`)
+
+| Chave `.env` | Campo em `config.py` | Onde e usado | Sensivel |
+|--------------|----------------------|--------------|----------|
+| `APP_NAME` | `app_name` | Titulo da app | Nao |
+| `DEBUG` | `debug` | reload uvicorn | Nao |
+| `HOST` / `PORT` | `host` / `port` | bind uvicorn | Nao |
+| `DB_PATH` | `db_path` | SQLite de ofertas (`core/db.py`) | Nao |
+| `TELEGRAM_BOT_TOKEN` | `telegram_bot_token` (SecretStr) | bot Telegram (`main.py`, `bot/`) | **Sim** (mascarado) |
+| `TELEGRAM_DEALS_CHANNEL_ID` | `telegram_deals_channel_id` | canal de postagem (`bot/`) | Sim* (exibido local) |
+| `TELEGRAM_ADMIN_USERNAMES` | `telegram_admin_usernames` | ACL Telegram (`bot/`, `main.py`) | **Sim** |
+| `SHOPEE_APP_ID` | `shopee_app_id` | assinatura API Shopee | **Sim** |
+| `SHOPEE_APP_SECRET` | `shopee_app_secret` (SecretStr) | assinatura API Shopee | **Sim** (mascarado) |
+| `MERCADOLIVRE_SESSION_PATH` | `mercadolivre_session_path` | sessao Playwright ML | Nao (path) |
+| `MERCADOLIVRE_AFFILIATE_TAG` | `mercadolivre_affiliate_tag` | link afiliado ML | **Sim** |
+| `MERCADOLIVRE_AFFILIATE_PARAM` | `mercadolivre_affiliate_param` | link afiliado ML | Nao |
+| `MERCADOLIVRE_AFFILIATE_TEMPLATE` | `mercadolivre_affiliate_template` | link afiliado ML | Nao |
+| `PLAYWRIGHT_HEADLESS` | `playwright_headless` | headless | Nao |
+| `SCRAPER_TIMEOUT_MS` | `scraper_timeout_ms` | timeout scraping | Nao |
+| `SCRAPER_PROXIES` | `scraper_proxies` (`proxy_list`) | rotacao de proxy | **Sim** (embute user:pass) |
+| `WEBUI_ADMIN_USERNAMES` | `webui_admin_usernames` | ACL WebUI admin | **Sim** |
+| `WEBUI_USERS_PATH` | `webui_users_path` | arquivo de usuarios | Nao (path) |
+| `SECRET_KEY_PATH` | `secret_key_path` | chave de sessao | Nao (path) |
+
+\* `deals_channel` e exibido no dashboard **local** (admin); nao e segredo publico, mas
+aparece no payload de status. `_safe_settings()` (web/routes.py) so expoe as secrets
+(token, app_secret, proxies) como booleano, nunca o valor.
 
 ### 3. Autenticar ML (sessao Playwright)
 

@@ -7,16 +7,18 @@ import logging
 import re
 import unicodedata
 from datetime import datetime, timezone
-from pathlib import Path
 
 from sqlalchemy import Column, DateTime, Float, Integer, Text, create_engine
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 from core.models import DealData
+from config import get_settings
 
 logger = logging.getLogger(__name__)
 
-DB_PATH = Path("data/offers.db")
+# Path do banco. Default vem do .env/settings (chave DB_PATH); testes podem
+# sobreescrever db_mod.DB_PATH com um path temporario para isolamento.
+DB_PATH = get_settings().db_path
 
 Base = declarative_base()
 

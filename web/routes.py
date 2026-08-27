@@ -62,6 +62,14 @@ def _require_admin(request: Request, session: str | None = None) -> JSONResponse
     if _must_change_password(request, session):
         return JSONResponse({"error": "password_change_required"}, status_code=403)
     settings = get_settings()
+    if not settings.webui_admin_usernames:
+        event_bus.log(
+            "WEBUI_ADMIN_USERNAMES vazio: acao admin bloqueada. "
+            "Preencha a chave no .env.",
+            level=LogLevel.WARNING,
+            source="system",
+        )
+        return JSONResponse({"error": "forbidden: admin only"}, status_code=403)
     if username not in settings.webui_admin_usernames:
         event_bus.log(
             f"Non-admin user '{username}' attempted admin action",
@@ -95,6 +103,18 @@ async def login_submit(
 
     # Step 1: username only (no password) — verify admin and check first login
     if not password:
+        if not settings.webui_admin_usernames:
+            event_bus.log(
+                "WEBUI_ADMIN_USERNAMES vazio: nenhum admin configurado. "
+                "Preencha a chave no .env para liberar o login.",
+                level=LogLevel.WARNING,
+                source="system",
+            )
+            return RedirectResponse(
+                url="/login?error=Admin+n%C3%A3o+configurado+no+.env",
+                status_code=303,
+            )
+
         if username not in settings.webui_admin_usernames:
             return RedirectResponse(
                 url="/login?error=Acesso+negado",
@@ -334,6 +354,15 @@ async def ws_logs(websocket: WebSocket) -> None:
         return
 
     settings = get_settings()
+    if not settings.webui_admin_usernames:
+        event_bus.log(
+            "WEBUI_ADMIN_USERNAMES vazio: WebSocket de logs bloqueado. "
+            "Preencha a chave no .env.",
+            level=LogLevel.WARNING,
+            source="system",
+        )
+        await websocket.close(code=1008)
+        return
     if username not in settings.webui_admin_usernames:
         event_bus.log(
             f"Non-admin user '{username}' attempted WebSocket logs access",

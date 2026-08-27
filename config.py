@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 8000
 
+    # Persistencia
+    db_path: Path = Path("data/offers.db")
+
     # Telegram
     telegram_bot_token: SecretStr = Field(default=SecretStr(""))
     telegram_deals_channel_id: str = ""
@@ -30,7 +33,6 @@ class Settings(BaseSettings):
     # Shopee Open API
     shopee_app_id: str = ""
     shopee_app_secret: SecretStr = Field(default=SecretStr(""))
-    shopee_affiliate_id: str = ""
 
     # Mercado Livre (authenticated scraper + meli.la link generation)
     mercadolivre_session_path: Path = Path("data/ml_session.json")
@@ -45,7 +47,7 @@ class Settings(BaseSettings):
 
     # WebUI auth
     webui_users_path: Path = Path("data/webui_users.txt")
-    webui_admin_usernames: list[str] = Field(default_factory=lambda: ["admin"])
+    webui_admin_usernames: list[str] = Field(default_factory=list)
     secret_key_path: Path = Path("data/.secret_key")
 
     @property

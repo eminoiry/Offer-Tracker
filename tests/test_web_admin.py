@@ -5,27 +5,16 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from main import app
-from web.auth import sign_session
+from tests.conftest import TEST_ADMINS
 
 client = TestClient(app, raise_server_exceptions=False)
-
-ADMIN_USER = "seu_username"
-REGULAR_USER = "bob"
-
-
-def _admin_session() -> str:
-    return sign_session(ADMIN_USER)
-
-
-def _regular_session() -> str:
-    return sign_session(REGULAR_USER)
 
 
 class TestShutdownAdminOnly:
     @patch("web.routes.get_settings")
     def test_admin_can_shutdown(self, mock_settings):
-        mock_settings.return_value.webui_admin_usernames = [ADMIN_USER]
-        client.cookies.set("ot_session", _admin_session())
+        mock_settings.return_value.webui_admin_usernames = [TEST_ADMINS.admin_user]
+        client.cookies.set("ot_session", TEST_ADMINS.admin_session())
         resp = client.post("/api/shutdown")
         assert resp.status_code == 200
         assert resp.json()["status"] == "shutting_down"
@@ -33,8 +22,8 @@ class TestShutdownAdminOnly:
 
     @patch("web.routes.get_settings")
     def test_regular_user_gets_403(self, mock_settings):
-        mock_settings.return_value.webui_admin_usernames = [ADMIN_USER]
-        client.cookies.set("ot_session", _regular_session())
+        mock_settings.return_value.webui_admin_usernames = [TEST_ADMINS.admin_user]
+        client.cookies.set("ot_session", TEST_ADMINS.regular_session())
         resp = client.post("/api/shutdown")
         assert resp.status_code == 403
         assert resp.json()["error"] == "forbidden: admin only"
