@@ -1,0 +1,29 @@
+<div class="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <p class="text-xs text-slate-400 uppercase">Telegram</p>
+    <p class="text-xl font-bold {{ 'text-emerald-400' if state.telegram_connected else 'text-rose-400' }}">
+      {{ 'Conectado' if state.telegram_connected else 'Offline' }}
+    </p>
+  </div>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <p class="text-xs text-slate-400 uppercase">Scraping Jobs</p>
+    <p class="text-xl font-bold text-sky-400">{{ state.active_scraping_jobs }}</p>
+  </div>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <p class="text-xs text-slate-400 uppercase">Sucessos</p>
+    <p class="text-xl font-bold text-emerald-400">{{ state.success_count }}</p>
+  </div>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <p class="text-xs text-slate-400 uppercase">Falhas</p>
+    <p class="text-xl font-bold text-rose-400">{{ state.failure_count }}</p>
+  </div>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <p class="text-xs text-slate-400 uppercase">ML Sessao</p>
+    <p class="text-xl font-bold {{ 'text-emerald-400' if state.ml_session_active else 'text-amber-400' }}">
+      {{ 'Ativa' if state.ml_session_active else 'Sem sessao' }}
+    </p>
+    {% if state.ml_pending_manual_review > 0 %}
+    <p class="text-xs text-amber-400 mt-1">{{ state.ml_pending_manual_review }} pendente(s)</p>
+    {% endif %}
+  </div>
+</div>

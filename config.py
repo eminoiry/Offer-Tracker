@@ -1,0 +1,60 @@
+"""Application settings loaded from environment variables."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # App
+    app_name: str = "Offer Tracker"
+    debug: bool = False
+    host: str = "0.0.0.0"
+    port: int = 8000
+
+    # Telegram
+    telegram_bot_token: SecretStr = Field(default=SecretStr(""))
+    telegram_deals_channel_id: str = ""
+    telegram_admin_usernames: list[str] = Field(default_factory=list)
+
+    # Shopee Open API
+    shopee_app_id: str = ""
+    shopee_app_secret: SecretStr = Field(default=SecretStr(""))
+    shopee_affiliate_id: str = ""
+
+    # Mercado Livre (authenticated scraper + meli.la link generation)
+    mercadolivre_session_path: Path = Path("data/ml_session.json")
+    mercadolivre_affiliate_template: str = "{url}"
+    mercadolivre_affiliate_tag: str = ""
+    mercadolivre_affiliate_param: str = "matt_tool"
+
+    # Playwright
+    playwright_headless: bool = True
+    scraper_timeout_ms: int = 30_000
+    scraper_proxies: str = ""
+
+    # WebUI auth
+    webui_users_path: Path = Path("data/webui_users.txt")
+    webui_admin_usernames: list[str] = Field(default_factory=lambda: ["admin"])
+    secret_key_path: Path = Path("data/.secret_key")
+
+    @property
+    def proxy_list(self) -> list[str]:
+        if not self.scraper_proxies:
+            return []
+        return [p.strip() for p in self.scraper_proxies.split(",") if p.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

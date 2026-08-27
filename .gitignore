@@ -1,0 +1,24 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# --- Segredos e config local (NUNCA versionar) ---
+.env
+
+# --- Dados gerados em runtime (estado local de cada máquina) ---
+data/
+
+# --- Cloudflare Pages / site ---
+site/.wrangler/
+site/node_modules/
+site/public/_data/
+site/.dev.vars
+
+# --- Editor / sistema operacional ---
+.vscode/
+.idea/
+.DS_Store

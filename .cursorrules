@@ -1,0 +1,29 @@
+# CURSOR PROJECT RULES: Dual-Bot Deals Engine & Monitoring WebUI
+
+## CORE ARCHITECTURE & STACK
+- Language: Python 3.11+
+- Web Framework: FastAPI (Uvicorn)
+- Telegram Engine: `python-telegram-bot` (v20+ async)
+- Automation/Scraping: Playwright (async headless browser) + `httpx`
+- Storage/Database: SQLite with SQLAlchemy (Async)
+- Frontend/UI: HTML5 + Tailwind CSS (via CDN) + HTMX (Real-time logs/status)
+- Deployment: Docker + Docker Compose
+
+## TARGET MARKETPLACES & SCOPE
+- Primary API Integration: Shopee Open API (GraphQL / REST)
+- Primary Scraping Engine: Mercado Livre (Playwright fallback extracting title, price, old_price, image, availability)
+- All other URLs: Generic fallback scraper via Playwright (meta tags + open graph)
+
+## BOT ARCHITECTURE
+1. Offers Channel Bot (Broadcast Bot):
+   - Proactively or on command posts formatted deal cards (Image + Title + Price + Discount % + Affiliate Button) to a designated Telegram Channel.
+2. Reactive Affiliate Converter Bot (Personal/Friends Helper Bot):
+   - Listens to incoming direct messages (1-on-1 chats) containing product links.
+   - Converts raw Shopee/Mercado Livre URLs directly into affiliate deep links.
+   - Returns a friendly response with the converted link so friends can support via affiliate commission.
+   - Built with extensible handlers for Telegram (and optional WhatsApp HTTP Webhook adapter).
+
+## CODING STANDARDS & TOKEN EFFICIENCY
+- Strict async/await implementation across all I/O, scraping, and bot interactions.
+- All configuration settings managed via `pydantic-settings` from `.env`.
+- Centralized event bus/logger streaming metrics and execution logs directly to the FastAPI WebUI.

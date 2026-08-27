@@ -1,0 +1,7 @@
+{% for log in logs %}
+<div class="{% if log.level.value == 'error' %}text-rose-400{% elif log.level.value == 'warning' %}text-amber-400{% elif log.level.value == 'success' %}text-emerald-400{% else %}text-slate-300{% endif %}">
+  {{ log.formatted }}
+</div>
+{% else %}
+<div class="text-slate-500">Nenhum log ainda.</div>
+{% endfor %}

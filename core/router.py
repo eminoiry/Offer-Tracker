@@ -1,0 +1,55 @@
+"""Affiliate resolver router — detects domain and delegates to adapters."""
+
+from __future__ import annotations
+
+from adapters.base import BaseMarketplaceAdapter
+from adapters.url_resolver import clean_affiliate_params, resolve_redirect
+from core.db import insert_offer
+from core.models import DealData
+from core.monitor import LogLevel, event_bus
+
+
+class AffiliateRouter:
+    def __init__(self, adapters: list[BaseMarketplaceAdapter]) -> None:
+        self.adapters = adapters
+
+    def find_adapter(self, url: str) -> BaseMarketplaceAdapter | None:
+        for adapter in self.adapters:
+            if adapter.can_handle(url):
+                return adapter
+        return None
+
+    async def resolve(self, url: str) -> DealData:
+        # Step 1: Follow redirects (short URLs, Google share, etc.)
+        resolved_url = await resolve_redirect(url)
+
+        # Step 2: Clean affiliate params
+        clean_url = clean_affiliate_params(resolved_url)
+
+        # Step 3: Find adapter and resolve
+        adapter = self.find_adapter(clean_url)
+        if adapter is None:
+            event_bus.log(f"No adapter for URL: {clean_url}", level=LogLevel.ERROR)
+            raise ValueError(f"Unsupported marketplace URL: {clean_url}")
+
+        event_bus.log(
+            f"Routing to {adapter.name} adapter",
+            source="router",
+        )
+        deal = await adapter.resolve(clean_url)
+
+        # Step 4: Persist offer (best-effort, don't break the flow)
+        row_id = insert_offer(deal)
+        if row_id is not None:
+            event_bus.log(
+                f"Offer persisted: {deal.title[:50]} (id={row_id})",
+                source="router",
+            )
+        else:
+            event_bus.log(
+                f"Failed to persist offer: {deal.title[:50]}",
+                level=LogLevel.WARNING,
+                source="router",
+            )
+
+        return deal
