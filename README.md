@@ -31,6 +31,12 @@ Offer-Tracker/
 +-- notifications.py                # Telegram admin notifications (fire-and-forget)
 +-- requirements.txt                # Dependencias pip
 +-- .env / .env.example             # Credenciais e config
++-- .gitignore                      # Nao versiona .env, data/, site/* (runtime)
++-- .dockerignore                   # Exclui segredos/caches do build da imagem
++-- Dockerfile                      # Imagem Python 3.11-slim + Playwright chromium
++-- docker-compose.yml              # Rodada local: monta ./data:/app/data
++-- pyproject.toml                  # Config do pytest (warnings)
++-- AUDIT_REPORT.md                 # Auditoria completa (arquitetura, seguranca, custos)
 |
 +-- adapters/
 |   +-- __init__.py                 # build_adapters() -> [Shopee, ML]
@@ -58,26 +64,27 @@ Offer-Tracker/
 |   +-- ml_login.py                 # Abre browser para login manual ML, salva sessao
 |   +-- test_adapters.py            # Smoke test dos adapters (manual)
 |
-+-- tests/                          # 105 testes offline (pytest)
++-- tests/                          # 109 testes offline (pytest)
 |   +-- fixtures/                   # HTML fixtures anonimizados para testes do ML
 |   |   +-- ml_product.html         # Snapshot de pagina de produto ML
 |   |   +-- ml_login.html           # Snapshot de pagina de login ML
 |   |   +-- ml_affiliate_redirect.html  # Snapshot de redirect de afiliado
 |   +-- test_config.py              #  5 testes: proxy_list parsing
-|   +-- test_db.py                  # 18 testes: SQLite init, slugify, insert, CRUD
-|   +-- test_mercadolivre_adapter.py # 38 testes: can_handle, preco, DOM, sessao, fluxo
+|   +-- test_db.py                  # 19 testes: SQLite init, slugify, insert, CRUD
+|   +-- test_mercadolivre_adapter.py # 40 testes: can_handle, preco, DOM, sessao, fluxo
 |   +-- test_models.py              #  5 testes: DealData, desconto, SourceType
 |   +-- test_router.py              #  8 testes: domain matching por adapter
 |   +-- test_shopee.py              #  8 testes: extracao de item ID, dominios
-|   +-- test_url_resolver.py        # 16 testes: limpeza de params, deteccao de afiliado
+|   +-- test_url_resolver.py        # 18 testes: limpeza de params, deteccao de afiliado
 |   +-- test_web_admin.py           #  3 testes: shutdown admin-only
+|   +-- test_web_websocket.py       #  3 testes: logs WebSocket admin-only
 |
-+-- data/
-    +-- ml_session.json             # Sessao Playwright autenticada ML
-    +-- offers.db                   # SQLite: historico de ofertas processadas
-    +-- webui_users.txt             # Usuarios WebUI (bcrypt)
-    +-- .password_flags             # Flags default/changed por usuario
-    +-- .secret_key                 # Chave itsdangerous (rotacionada a cada startup)
++-- data/                       # GERADO em runtime (nao versionado - .gitignore)
+    +-- ml_session.json         # Sessao Playwright autenticada ML
+    +-- offers.db               # SQLite: historico de ofertas processadas
+    +-- webui_users.txt         # Usuarios WebUI (bcrypt)
+    +-- .password_flags         # Flags default/changed por usuario
+    +-- .secret_key             # Chave itsdangerous (rotacionada a cada startup)
 ```
 
 ---
@@ -257,7 +264,18 @@ python scripts/ml_login.py
 python main.py
 ```
 
-Na primeira execucao, o usuario `admin` e criado automaticamente com uma senha aleatoria exibida no terminal. Use essa senha para fazer login no dashboard e troque-a imediatamente.
+### 4b. Alternativa: Docker (build local)
+
+```bash
+docker compose up --build
+```
+
+- O `Dockerfile` usa `python:3.11-slim` + `playwright install chromium`
+- `docker-compose.yml` monta `./data:/app/data` como volume — segredos (`data/.secret_key`, `webui_users.txt`, `ml_session.json`) vivem só no host e são injetados via `env_file: .env`
+- `.dockerignore` exclui `.env`, `data/`, `.venv/` e caches do contexto de build
+- Healthcheck: `GET /api/status` em `localhost:8000`
+
+Na primeira execucao, o usuario `admin` e criado automaticamente com uma senha aleatoria exibida no terminal **e enviada aos admins via mensagem direta no Telegram** (`notifications.py`). Use essa senha para fazer login no dashboard e troque-a imediatamente.
 
 > **Nota**: a cada startup, todas as sessoes WebUI existentes sao invalidadas (`rotate_secret_key()`). Usuarios precisam fazer login novamente.
 
@@ -280,18 +298,21 @@ Na primeira execucao, o usuario `admin` e criado automaticamente com uma senha a
 python -m pytest tests/ -v
 ```
 
-105 testes cobrindo (todos offline, sem rede real):
+109 testes cobrindo (todos offline, sem rede real):
 
 | Arquivo | # | O que testa |
 |---------|---|-------------|
 | `test_config.py` | 5 | Parsing de proxy_list |
-| `test_db.py` | 18 | SQLite init, slugify, insert, get_recent, get_by_slug |
-| `test_mercadolivre_adapter.py` | 38 | can_handle, preco BR, extracao DOM, sessao expirada, fluxo get_deal_info |
+| `test_db.py` | 19 | SQLite init, slugify, insert, get_recent, get_by_slug, campos nulos |
+| `test_mercadolivre_adapter.py` | 40 | can_handle, preco BR, extracao DOM, sessao expirada, fluxo get_deal_info |
 | `test_models.py` | 5 | DealData, desconto, SourceType |
 | `test_router.py` | 8 | Domain matching por adapter |
 | `test_shopee.py` | 8 | Extracao de item ID, dominios |
-| `test_url_resolver.py` | 16 | Limpeza de params, deteccao de afiliado, extracao de IDs |
+| `test_url_resolver.py` | 18 | Limpeza de params, deteccao de afiliado, extracao de IDs |
 | `test_web_admin.py` | 3 | Shutdown admin-only (admin/regular/unauthenticated) |
+| `test_web_websocket.py` | 3 | WebSocket de logs admin-only (admin conecta, regular/unauthenticated rejeitados) |
+
+> Config de warnings em `pyproject.toml` (`[tool.pytest.ini_options]`), que também centraliza os filtros.
 
 ### Estrategia de testes do ML adapter
 
@@ -329,11 +350,11 @@ Os testes do Mercado Livre rodam 100% offline usando mocks leves do Playwright:
 ## WebUI
 
 - **URL**: `http://localhost:8000/dashboard`
-- **Login**: 2 etapas -- username (admin check) -> senha. Se 1o acesso, senha e auto-gerada e exibida uma vez no terminal.
+- **Login**: 2 etapas -- username (admin check) -> senha. Se 1o acesso, senha e auto-gerada, exibida no terminal e enviada via Telegram aos admins.
 - **Troca de senha**: obrigatoria no primeiro login (antes de qualquer outra acao)
 - **Sessoes**: invalidadas a cada startup via `rotate_secret_key()`
 - **Status cards**: HTMX polling (5s) -- Telegram, scraping jobs, sucessos, falhas, sessao ML
-- **Logs**: WebSocket com auto-reconnect (3s), ultimos 20 logs + streaming live
+- **Logs**: WebSocket com auto-reconnect (3s), ultimos 20 logs + streaming live. **Admin-only**: usuarios regulares autenticados sao recusados (fecha com codigo 1008), pois os logs podem conter URLs de afiliado e detalhes de erro de scraping.
 - **Shutdown**: botao "Desligar" -> SIGTERM no processo (admin only)
 
 ---
