@@ -31,7 +31,7 @@ Offer-Tracker/
 +-- notifications.py                # Telegram admin notifications (fire-and-forget)
 +-- requirements.txt                # Dependencias pip
 +-- .env / .env.example             # Credenciais e config
-+-- .gitignore                      # Nao versiona .env, data/, site/* (runtime)
++-- .gitignore                      # Nao versiona .env, data/, site/wrangler.toml, caches
 +-- .dockerignore                   # Exclui segredos/caches do build da imagem
 +-- Dockerfile                      # Imagem Python 3.11-slim + Playwright chromium
 +-- docker-compose.yml              # Rodada local: monta ./data:/app/data
@@ -78,6 +78,16 @@ Offer-Tracker/
 |   +-- test_url_resolver.py        # 18 testes: limpeza de params, deteccao de afiliado
 |   +-- test_web_admin.py           #  3 testes: shutdown admin-only
 |   +-- test_web_websocket.py       #  3 testes: logs WebSocket admin-only
+|
++-- site/                           # Site publico Cloudflare Pages Functions
+|   +-- wrangler.example.toml       # Modelo do wrangler.toml (IDs do KV vazios)
+|   +-- wrangler.toml               # LOCAL: IDs reais do KV (gitignored)
+|   +-- functions/
+|   |   +-- index.js                # GET / -> grid de ofertas (offers:recent do KV)
+|   |   +-- oferta/[slug].js        # GET /oferta/:slug -> landing com link de afiliado
+|   |   +-- _shared/kv.js           # Le KV, fallback estatico em /_data/
+|   |   +-- _shared/render.js       # Helpers de render/escape
+|   +-- scripts/                    # seed-local.ps1, test-offers JSONs (dev local)
 |
 +-- data/                       # GERADO em runtime (nao versionado - .gitignore)
     +-- ml_session.json         # Sessao Playwright autenticada ML
@@ -356,6 +366,43 @@ Os testes do Mercado Livre rodam 100% offline usando mocks leves do Playwright:
 - **Status cards**: HTMX polling (5s) -- Telegram, scraping jobs, sucessos, falhas, sessao ML
 - **Logs**: WebSocket com auto-reconnect (3s), ultimos 20 logs + streaming live. **Admin-only**: usuarios regulares autenticados sao recusados (fecha com codigo 1008), pois os logs podem conter URLs de afiliado e detalhes de erro de scraping.
 - **Shutdown**: botao "Desligar" -> SIGTERM no processo (admin only)
+
+---
+
+## Site publico (Cloudflare Pages Functions)
+
+Site estatico de exibicao de ofertas, deployado como Cloudflare Pages. Independe do backend: le dados de um namespace **Cloudflare KV** (nao do SQLite).
+
+### Rotas
+
+| Rota | Pages Function | Comportamento |
+|------|----------------|---------------|
+| `GET /` | `functions/index.js` | Busca `offers:recent` do KV (fallback `/_data/offers-recent.json`) e renderiza grid responsivo |
+| `GET /oferta/:slug` | `functions/oferta/[slug].js` | Busca `offer:<slug>` no KV e renderiza landing page com botao "Comprar agora" -> link de afiliado |
+
+### Dev local
+
+```bash
+cd site
+cp wrangler.example.toml wrangler.toml   # 1a vez (preencha os IDs reais do KV)
+wrangler pages dev .                      # http://localhost:8788
+```
+
+Opcao 1 (dados de teste no KV local):
+```bash
+powershell -File scripts/seed-local.ps1   # injeta JSONs de teste no KV local
+```
+
+O `wrangler.toml` e **local** (gitignored): contem os IDs reais do seu namespace KV. NUNCA commite IDs reais -- use o `wrangler.example.toml` como modelo (placeholders `REPLACE_ME_*`). Obtenha os IDs com `wrangler kv namespace list` ou pelo dashboard Cloudflare.
+
+### Deploy
+
+```bash
+cd site
+wrangler pages deploy .
+```
+
+> **Status atual**: o site ja funciona e e independente. O sync SQLite -> KV (backend gravando ofertas no KV em vez de so no SQLite) ainda **nao existe** -- hoje o KV e populado manualmente. Isso e uma das tarefas futuras (Task 8 no `AUDIT_REPORT.md`).
 
 ---
 

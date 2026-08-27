@@ -1,0 +1,29 @@
+# Cloudflare Pages Functions configuration for the Offer Tracker public site.
+#
+# ARQUIVO DE EXEMPLO — copie este arquivo para `wrangler.toml` e preencha os
+# IDs reais do seu namespace KV.
+#
+#   $ cp wrangler.example.toml wrangler.toml
+#
+# Uso:
+#   wrangler pages dev .              # servidor dev local em http://localhost:8788
+#   wrangler pages deploy .           # deploy no Cloudflare Pages
+#
+# Como obter os IDs reais do KV:
+#   $ wrangler kv namespace list
+# (ou pelo dashboard Cloudflare > Workers & Pages > KV)
+#
+# NUNCA commite os IDs reais. O `wrangler.toml` esta no .gitignore e e criado
+# por cada pessoa a partir deste exemplo.
+
+name = "offer-tracker-site"
+compatibility_date = "2024-12-01"
+
+# ---------------------------------------------------------------------------
+# KV namespace binding
+# ---------------------------------------------------------------------------
+
+[[kv_namespaces]]
+binding = "OFFERS_KV"
+id = "REPLACE_ME_KV_NAMESPACE_ID"
+preview_id = "REPLACE_ME_KV_NAMESPACE_PREVIEW_ID"

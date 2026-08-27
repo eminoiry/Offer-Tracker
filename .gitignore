@@ -13,10 +13,14 @@ venv/
 data/
 
 # --- Cloudflare Pages / site ---
+# .wrangler contem estado local do wrangler (account_id, KV local, bundles) - NUNCA versionar
+.wrangler/
 site/.wrangler/
 site/node_modules/
 site/public/_data/
 site/.dev.vars
+# contem IDs reais da conta Cloudflare; usar wrangler.example.toml
+site/wrangler.toml
 
 # --- Editor / sistema operacional ---
 .vscode/
