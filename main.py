@@ -13,6 +13,7 @@ from adapters.browser import close_browser
 from bot.telegram_bot import TelegramDealsBot
 from config import get_settings
 import notifications
+from core.db import check_schema_compatibility, init_db
 from core.monitor import LogLevel, event_bus
 from core.router import AffiliateRouter
 from web.auth import rotate_secret_key
@@ -22,6 +23,10 @@ from web.routes import router as web_router
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
+
+    init_db()
+    check_schema_compatibility()
+    event_bus.log("Database initialized", source="system")
 
     # Invalidate all existing sessions on startup
     rotate_secret_key(settings)

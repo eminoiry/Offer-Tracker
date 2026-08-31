@@ -5,22 +5,34 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import shutil
 import unicodedata
 from datetime import datetime, timezone
+from pathlib import Path
 
-from sqlalchemy import Column, DateTime, Float, Integer, Text, create_engine
+from sqlalchemy import Column, DateTime, Float, Integer, Text, create_engine, text
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 from core.models import DealData
 from config import get_settings
+from core.monitor import LogLevel, event_bus
 
 logger = logging.getLogger(__name__)
+
+# Limiar para migração automática de schema legado (Task 7.2 → 7.7).
+# Abaixo disso: tratado como dados de teste/desenvolvimento — drop + recreate.
+# Acima ou igual: backup + falha de startup com instrução de migração manual.
+LEGACY_SCHEMA_ROW_THRESHOLD = 20
 
 # Path do banco. Default vem do .env/settings (chave DB_PATH); testes podem
 # sobreescrever db_mod.DB_PATH com um path temporario para isolamento.
 DB_PATH = get_settings().db_path
 
 Base = declarative_base()
+
+
+class LegacySchemaMigrationRequiredError(RuntimeError):
+    """Legacy offers schema with too many rows — manual migration required before startup."""
 
 
 class Offer(Base):
@@ -72,6 +84,125 @@ def init_db() -> None:
     """Create tables if they don't exist."""
     engine = _get_engine()
     Base.metadata.create_all(engine)
+
+
+def _offers_table_exists(engine) -> bool:
+    with engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT name FROM sqlite_master WHERE type='table' AND name='offers'")
+        ).fetchone()
+    return row is not None
+
+
+def _get_offers_column_types(engine) -> dict[str, str]:
+    """Return {column_name: declared_type} from PRAGMA table_info(offers)."""
+    with engine.connect() as conn:
+        rows = conn.execute(text("PRAGMA table_info(offers)")).fetchall()
+    return {row[1]: row[2] for row in rows}
+
+
+def _is_legacy_offers_schema(columns: dict[str, str]) -> bool:
+    """Detect pre-Task 7.2 schema (affiliate_link, price as text, missing new columns)."""
+    if not columns:
+        return False
+    if "affiliate_link" in columns:
+        return True
+    if "affiliate_url" not in columns:
+        return True
+    price_type = columns.get("price", "").upper()
+    if any(token in price_type for token in ("TEXT", "CHAR", "CLOB", "STRING")):
+        return True
+    for required in ("source_url", "original_price", "discount_percent"):
+        if required not in columns:
+            return True
+    return False
+
+
+def _count_offers_rows(engine) -> int:
+    with engine.connect() as conn:
+        return conn.execute(text("SELECT COUNT(*) FROM offers")).scalar() or 0
+
+
+def _backup_database(db_path: Path) -> Path:
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+    backup_path = db_path.parent / f"offers.db.bak-{timestamp}"
+    shutil.copy2(db_path, backup_path)
+    return backup_path
+
+
+def _drop_and_recreate_offers_table() -> None:
+    engine = _get_engine()
+    with engine.connect() as conn:
+        conn.execute(text("DROP TABLE IF EXISTS offers"))
+        conn.commit()
+    Base.metadata.create_all(engine)
+
+
+def check_schema_compatibility(row_threshold: int | None = None) -> None:
+    """Verify offers table matches post-Task 7.2 schema; migrate or abort startup.
+
+    Call after init_db() on application startup. If legacy schema is detected with
+  fewer than LEGACY_SCHEMA_ROW_THRESHOLD rows, drops and recreates the table
+    (after backup). If row count exceeds the threshold, logs ERROR, attempts admin
+    notification, and raises LegacySchemaMigrationRequiredError.
+    """
+    threshold = row_threshold if row_threshold is not None else LEGACY_SCHEMA_ROW_THRESHOLD
+    engine = _get_engine()
+
+    if not _offers_table_exists(engine):
+        msg = "Schema check: offers table absent (will be created on first use)"
+        logger.info(msg)
+        event_bus.log(msg, source="db")
+        return
+
+    columns = _get_offers_column_types(engine)
+    if not _is_legacy_offers_schema(columns):
+        msg = "Schema check passed: offers table matches current schema"
+        logger.info(msg)
+        event_bus.log(msg, source="db")
+        return
+
+    row_count = _count_offers_rows(engine)
+    backup_path = _backup_database(DB_PATH)
+    backup_msg = (
+        f"Legacy offers schema detected ({row_count} rows). "
+        f"Backup saved to {backup_path}"
+    )
+    logger.warning(backup_msg)
+    event_bus.log(backup_msg, level=LogLevel.WARNING, source="db")
+
+    if row_count < threshold:
+        _drop_and_recreate_offers_table()
+        migrate_msg = (
+            f"Legacy schema auto-migrated: dropped offers table and recreated "
+            f"({row_count} rows < threshold {threshold}). Backup: {backup_path}"
+        )
+        logger.warning(migrate_msg)
+        event_bus.log(migrate_msg, level=LogLevel.WARNING, source="db")
+        return
+
+    error_msg = (
+        f"Legacy offers schema with {row_count} rows (>= {threshold}). "
+        f"Automatic migration refused — manual migration required before startup. "
+        f"Backup: {backup_path}. See docs/DEPLOYMENT.md section 'Migração de schema'."
+    )
+    logger.error(error_msg)
+    event_bus.log(error_msg, level=LogLevel.ERROR, source="db")
+
+    try:
+        import notifications
+
+        notifications.send_admin_notification(
+            "⚠️ Offer Tracker: schema SQLite legado detectado!\n\n"
+            f"{row_count} ofertas no banco antigo (limite auto: {threshold}).\n"
+            f"Backup: {backup_path}\n\n"
+            "Migração manual necessária antes do sistema subir. "
+            "Ver docs/DEPLOYMENT.md — Migração de schema."
+        )
+    except Exception as exc:
+        logger.warning("Failed to queue admin notification for legacy schema: %s", exc)
+
+    raise LegacySchemaMigrationRequiredError(error_msg)
 
 
 def _slugify(text: str) -> str:

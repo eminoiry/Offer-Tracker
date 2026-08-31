@@ -9,12 +9,14 @@ import pytest
 
 from core.db import (
     Base,
+    LegacySchemaMigrationRequiredError,
     Offer,
     _engine,
     _get_engine,
     _get_session_factory,
     _slugify,
     _unique_slug,
+    check_schema_compatibility,
     get_offer_by_slug,
     get_recent_offers,
     insert_offer,
@@ -213,3 +215,132 @@ class TestGetOfferBySlug:
     def test_nonexistent_slug(self):
         offer = get_offer_by_slug("nao-existe-abc123")
         assert offer is None
+
+
+def _create_legacy_offers_table(db_path: Path) -> None:
+    """Create pre-Task 7.2 offers table for schema compatibility tests."""
+    conn = __import__("sqlite3").connect(db_path)
+    conn.execute(
+        """
+        CREATE TABLE offers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            slug TEXT NOT NULL UNIQUE,
+            marketplace TEXT NOT NULL,
+            title TEXT NOT NULL,
+            price TEXT NOT NULL,
+            image_url TEXT,
+            affiliate_link TEXT,
+            source TEXT NOT NULL,
+            created_at TEXT
+        )
+        """
+    )
+    conn.commit()
+    conn.close()
+
+
+def _insert_legacy_offer_row(db_path: Path, slug: str) -> None:
+    conn = __import__("sqlite3").connect(db_path)
+    conn.execute(
+        """
+        INSERT INTO offers (slug, marketplace, title, price, affiliate_link, source, created_at)
+        VALUES (?, 'shopee', 'Legacy Offer', '99.90', 'https://meli.la/abc', 'bot', '2024-01-01')
+        """,
+        (slug,),
+    )
+    conn.commit()
+    conn.close()
+
+
+def _offers_column_names(db_path: Path) -> set[str]:
+    conn = __import__("sqlite3").connect(db_path)
+    rows = conn.execute("PRAGMA table_info(offers)").fetchall()
+    conn.close()
+    return {row[1] for row in rows}
+
+
+@pytest.fixture
+def legacy_db_path(tmp_path):
+    """Isolated DB with legacy schema — does not use autouse init_db."""
+    import core.db as db_mod
+
+    db_mod.dispose_db()
+    db_path = tmp_path / "legacy_offers.db"
+    db_mod.DB_PATH = db_path
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+    _create_legacy_offers_table(db_path)
+    yield db_path
+    db_mod.dispose_db()
+
+
+class TestSchemaCompatibility:
+    def test_is_legacy_detects_affiliate_link(self, legacy_db_path):
+        import core.db as db_mod
+
+        engine = db_mod._get_engine()
+        columns = db_mod._get_offers_column_types(engine)
+        assert db_mod._is_legacy_offers_schema(columns)
+
+    def test_is_legacy_detects_text_price(self, tmp_path):
+        import core.db as db_mod
+
+        db_mod.dispose_db()
+        db_path = tmp_path / "text_price.db"
+        db_mod.DB_PATH = db_path
+        db_mod._engine = None
+        db_mod._SessionLocal = None
+
+        conn = __import__("sqlite3").connect(db_path)
+        conn.execute(
+            """
+            CREATE TABLE offers (
+                id INTEGER PRIMARY KEY,
+                slug TEXT NOT NULL,
+                marketplace TEXT NOT NULL,
+                title TEXT NOT NULL,
+                price TEXT NOT NULL,
+                affiliate_url TEXT,
+                source_url TEXT,
+                original_price REAL,
+                discount_percent REAL,
+                image_url TEXT,
+                source TEXT NOT NULL,
+                created_at TEXT
+            )
+            """
+        )
+        conn.commit()
+        conn.close()
+
+        engine = db_mod._get_engine()
+        columns = db_mod._get_offers_column_types(engine)
+        assert db_mod._is_legacy_offers_schema(columns)
+        db_mod.dispose_db()
+
+    def test_current_schema_passes_check(self):
+        check_schema_compatibility()
+
+    def test_auto_migrates_small_legacy_db(self, legacy_db_path):
+        import core.db as db_mod
+
+        _insert_legacy_offer_row(legacy_db_path, "legacy-offer-1")
+        backups_before = list(legacy_db_path.parent.glob("offers.db.bak-*"))
+
+        check_schema_compatibility()
+
+        backups_after = list(legacy_db_path.parent.glob("offers.db.bak-*"))
+        assert len(backups_after) == len(backups_before) + 1
+        assert "affiliate_url" in _offers_column_names(legacy_db_path)
+        assert "affiliate_link" not in _offers_column_names(legacy_db_path)
+        assert db_mod._count_offers_rows(db_mod._get_engine()) == 0
+
+    def test_blocks_startup_when_many_legacy_rows(self, legacy_db_path):
+        for i in range(3):
+            _insert_legacy_offer_row(legacy_db_path, f"legacy-offer-{i}")
+
+        with pytest.raises(LegacySchemaMigrationRequiredError, match="manual migration"):
+            check_schema_compatibility(row_threshold=2)
+
+        assert "affiliate_link" in _offers_column_names(legacy_db_path)
+        assert list(legacy_db_path.parent.glob("offers.db.bak-*"))

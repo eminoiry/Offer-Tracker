@@ -32,6 +32,24 @@ router = APIRouter()
 templates = Jinja2Templates(directory="web/templates")
 
 
+# ── Public routes (no auth) ──────────────────────────────────────────────────
+
+
+@router.get("/health")
+async def health_check() -> JSONResponse:
+    """Liveness probe for Docker/orchestrators — no session required."""
+    try:
+        from sqlalchemy import text
+
+        from core.db import _get_engine
+
+        with _get_engine().connect() as conn:
+            conn.execute(text("SELECT 1"))
+        return JSONResponse({"status": "ok"}, status_code=200)
+    except Exception:
+        return JSONResponse({"status": "unavailable"}, status_code=503)
+
+
 _PASSWD_CHANGE_EXEMPT = {"/login", "/logout", "/change-password"}
 
 

@@ -26,3 +26,6 @@ site/wrangler.toml
 .vscode/
 .idea/
 .DS_Store
+
+# --- IDE Files ---
+.cursorrules
