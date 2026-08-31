@@ -45,6 +45,17 @@ class _MockLocator:
         pass
 
 
+class _ClickTrackingLocator(_MockLocator):
+    """Mock locator that records whether click() was invoked."""
+
+    def __init__(self, count: int = 1) -> None:
+        super().__init__(count=count)
+        self.clicked = False
+
+    async def click(self) -> None:
+        self.clicked = True
+
+
 class _MockPage:
     """Simulates a Playwright Page backed by a selector→value map."""
 
@@ -424,3 +435,73 @@ class TestGetDealInfoFlow:
                 await adapter.get_deal_info(
                     "https://www.mercadolivre.com.br/produto/p/MLB123"
                 )
+
+
+# ===========================================================================
+# 6. Affiliate redirect locator chain fix
+# ===========================================================================
+
+class TestAffiliateRedirectLocatorChain:
+    @pytest.mark.asyncio
+    async def test_uses_second_selector_when_first_empty(self, adapter):
+        first = _ClickTrackingLocator(count=0)
+        second = _ClickTrackingLocator(count=1)
+        page = _MockPage(
+            locators={
+                'a:has-text("Ir para o produto")': first,
+                'a:has-text("Ir para produto")': second,
+            },
+        )
+        await adapter._follow_affiliate_redirect(page)
+        assert not first.clicked
+        assert second.clicked
+
+
+# ===========================================================================
+# 7. ML scrape concurrency semaphore
+# ===========================================================================
+
+class TestMlScrapeConcurrency:
+    @pytest.mark.asyncio
+    async def test_concurrent_scrapes_are_serialized(self):
+        import adapters.mercadolivre as ml_mod
+
+        ml_mod._ml_scrape_semaphore = None
+        ml_mod._ml_scrape_semaphore_limit = None
+
+        settings = Settings(max_concurrent_ml_scrapes=1)
+        adapter = MercadoLivreAdapter(settings)
+        order: list[str] = []
+
+        class SlowCtx:
+            async def __aenter__(self):
+                order.append("enter")
+                await asyncio.sleep(0.05)
+                page = _MockPage(locators=_product_page_locators())
+                return (page, AsyncMock(), True)
+
+            async def __aexit__(self, *args):
+                order.append("exit")
+
+        def slow_browser_page(*args, **kwargs):
+            return SlowCtx()
+
+        with (
+            patch("adapters.mercadolivre.ml_browser_page", side_effect=slow_browser_page),
+            patch.object(
+                adapter,
+                "_extract_meli_la_via_api",
+                new_callable=AsyncMock,
+                return_value="https://meli.la/abc123",
+            ),
+        ):
+            t1 = asyncio.create_task(
+                adapter.get_deal_info("https://meli.la/a")
+            )
+            await asyncio.sleep(0.01)
+            t2 = asyncio.create_task(
+                adapter.get_deal_info("https://meli.la/b")
+            )
+            await asyncio.gather(t1, t2)
+
+        assert order == ["enter", "exit", "enter", "exit"]

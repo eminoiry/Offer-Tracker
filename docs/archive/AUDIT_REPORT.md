@@ -1,3 +1,7 @@
+> **Documento desatualizado (arquivado).** Auditoria de 2026-08-24; muitas recomendações
+> já foram implementadas ou substituídas. Para o estado atual do projeto, use
+> `docs/auditoria_28-08-2026/` (Parte 1 e Parte 2) e `docs/AUDITORIA_PERSONALIZADA.md`.
+
 # AUDIT_REPORT.md — Auditoria Completa do Offer Tracker
 
 Data da auditoria: 2026-08-24

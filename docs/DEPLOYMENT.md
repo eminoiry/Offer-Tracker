@@ -15,7 +15,7 @@
 
 ## Docker
 
-- `Dockerfile` na raiz: Python 3.12-slim + `playwright install --with-deps chromium`
+- `Dockerfile` na raiz: Python 3.11-slim + `playwright install --with-deps chromium`
   (funciona em ARM64, já validado em produção).
 - `docker-compose.yml`: `restart: unless-stopped` (sobe sozinho no boot), volume
   `./data:/app/data` (persiste SQLite, sessão ML, etc fora do container),

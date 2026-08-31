@@ -17,6 +17,19 @@ from core.monitor import LogLevel, event_bus
 
 SESSION_EXPIRY_NOTIFICATION_COOLDOWN = timedelta(minutes=30)
 
+_ml_scrape_semaphore: asyncio.Semaphore | None = None
+_ml_scrape_semaphore_limit: int | None = None
+
+
+def _get_ml_scrape_semaphore(settings: Settings) -> asyncio.Semaphore:
+    """Shared semaphore limiting concurrent ML Playwright scrapes."""
+    global _ml_scrape_semaphore, _ml_scrape_semaphore_limit
+    limit = max(1, settings.max_concurrent_ml_scrapes)
+    if _ml_scrape_semaphore is None or _ml_scrape_semaphore_limit != limit:
+        _ml_scrape_semaphore = asyncio.Semaphore(limit)
+        _ml_scrape_semaphore_limit = limit
+    return _ml_scrape_semaphore
+
 
 class MercadoLivreAdapter(BaseMarketplaceAdapter):
     name = "mercadolivre"
@@ -34,6 +47,10 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
         return self._domain_matches(url)
 
     async def get_deal_info(self, url: str) -> DealData:
+        async with _get_ml_scrape_semaphore(self.settings):
+            return await self._get_deal_info_unlocked(url)
+
+    async def _get_deal_info_unlocked(self, url: str) -> DealData:
         event_bus.state.active_scraping_jobs += 1
         has_session = self.settings.mercadolivre_session_path.exists()
 
@@ -251,7 +268,12 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
                     else:
                         if not captured.done():
                             captured.set_result(None)
-                except Exception:
+                except Exception as exc:
+                    event_bus.log(
+                        f"Failed to parse meli.la API response: {exc}",
+                        level=LogLevel.WARNING,
+                        source="mercadolivre",
+                    )
                     if not captured.done():
                         captured.set_result(None)
 
@@ -295,18 +317,26 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
 
     # ── affiliate redirect page ─────────────────────────────────────────
 
+    async def _find_first_locator(self, page, selectors: list[str]):
+        """Return the first locator that matches at least one element on the page."""
+        for selector in selectors:
+            locator = page.locator(selector).first
+            if await locator.count():
+                return locator
+        return None
+
     async def _follow_affiliate_redirect(self, page) -> None:
         """If we landed on an affiliate intermediate page, click 'Ir para produto'.
         If we landed on a seller profile (/social/), navigate to first product."""
         try:
-            # Look for "Ir para o produto" or "Ir para produto" button/link
-            redirect_btn = (
-                page.locator('a:has-text("Ir para o produto")').first
-                or page.locator('a:has-text("Ir para produto")').first
-                or page.locator('button:has-text("Ir para o produto")').first
-                or page.locator('button:has-text("Ir para produto")').first
-            )
-            if await redirect_btn.count():
+            redirect_selectors = [
+                'a:has-text("Ir para o produto")',
+                'a:has-text("Ir para produto")',
+                'button:has-text("Ir para o produto")',
+                'button:has-text("Ir para produto")',
+            ]
+            redirect_btn = await self._find_first_locator(page, redirect_selectors)
+            if redirect_btn is not None:
                 event_bus.log(
                     "Found affiliate redirect page — clicking 'Ir para produto'",
                     source="mercadolivre",

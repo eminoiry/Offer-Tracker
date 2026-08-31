@@ -1,3 +1,44 @@
+# Task 7.10 — Concluída
+
+**Data:** 31/08/2026
+
+## O que foi feito
+
+1. **`README.md`** — Rotas WebUI corrigidas de `/dashboard` para `/` (fluxo de startup,
+   seção WebUI, diagrama). Árvore de arquivos aponta a `docs/` em vez de `AUDIT_REPORT.md`
+   na raiz. Referência à Task 8 atualizada para `docs/tasks/planned/task_8.md` + link à
+   auditoria `docs/auditoria_28-08-2026/`.
+2. **`docs/DEPLOYMENT.md`** — Python documentado como `3.11-slim`, alinhado ao Dockerfile.
+3. **`docs/archive/AUDIT_REPORT.md`** — Arquivo movido da raiz; nota de desatualização no
+   topo apontando à auditoria de 28-08-2026.
+4. **`docs/tasks/planned/task_8.md`** — Campo do payload corrigido: `affiliate_link` →
+   `affiliate_url` (conforme `docs/DATA_SCHEMA.md`).
+5. **`docs/DECISIONS.md`** — Entrada sobre `rotate_secret_key()` invalidando sessões WebUI
+   em cada startup (comportamento intencional).
+6. **`.dockerignore`** — Exclusão atualizada de `AUDIT_REPORT.md` para `docs/archive/`.
+
+## Arquivos alterados
+
+- `README.md`
+- `docs/DEPLOYMENT.md`
+- `docs/DECISIONS.md`
+- `docs/tasks/planned/task_8.md`
+- `.dockerignore`
+- `docs/archive/AUDIT_REPORT.md` (movido da raiz)
+- `docs/tasks/planned/task_7-10.md` → este arquivo em `done/`
+
+## Validação (critério de aceite)
+
+- `grep /dashboard README.md` → sem rotas `/dashboard`
+- `DEPLOYMENT.md` → `3.11-slim` (bate com `Dockerfile`)
+- `docs/archive/AUDIT_REPORT.md` → nota de arquivo desatualizado no topo
+- `task_8.md` → só `affiliate_url`, sem `affiliate_link`
+- `DECISIONS.md` → entrada `rotate_secret_key()`
+
+Sem mudança de código Python/JS; pytest não necessário para esta task.
+
+---
+
 Task 7.10 — Limpeza de documentação e alinhamento de versões
 Contexto: projeto Offer Tracker. A auditoria de 28-08-2026 encontrou várias divergências
 entre documentação e código real — nenhuma delas é um bug funcional, mas todas comprometem

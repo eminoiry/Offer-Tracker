@@ -36,7 +36,7 @@ Offer-Tracker/
 +-- Dockerfile                      # Imagem Python 3.11-slim + Playwright chromium
 +-- docker-compose.yml              # Rodada local: monta ./data:/app/data
 +-- pyproject.toml                  # Config do pytest (warnings)
-+-- AUDIT_REPORT.md                 # Auditoria completa (arquitetura, seguranca, custos)
++-- docs/                           # Documentacao (ARCHITECTURE, DATA_SCHEMA, auditoria, tasks)
 |
 +-- adapters/
 |   +-- __init__.py                 # build_adapters() -> [Shopee, ML]
@@ -107,7 +107,7 @@ Offer-Tracker/
 main.py (FastAPI lifespan)
   |-- rotate_secret_key()              # Invalida todas as sessoes WebUI
   |-- Cria EventBus singleton
-  |-- Mount web routes em /dashboard
+  |-- Mount web routes na raiz (`/`)
   |-- Inicia Telegram bot (polling) em background task
   |-- notifications.init()             # Registra admins para notificacoes
   +-- Servidor uvicorn escuta na porta configurada
@@ -187,7 +187,7 @@ telegram_bot.py: post_deal(deal)
 ### 6. WebUI Dashboard
 
 ```
-http://localhost:8000/dashboard
+http://localhost:8000/
   |-- Login (2 etapas): username -> admin check -> senha (ou auto-gera no 1o acesso)
   |-- Troca obrigatoria de senha no primeiro login
   |-- Status cards: HTMX poll /partials/status (5s)
@@ -401,7 +401,7 @@ Os testes do Mercado Livre rodam 100% offline usando mocks leves do Playwright:
 
 ## WebUI
 
-- **URL**: `http://localhost:8000/dashboard`
+- **URL**: `http://localhost:8000/`
 - **Login**: 2 etapas -- username (admin check) -> senha. Se 1o acesso, senha e auto-gerada, exibida no terminal e enviada via Telegram aos admins.
 - **Troca de senha**: obrigatoria no primeiro login (antes de qualquer outra acao)
 - **Sessoes**: invalidadas a cada startup via `rotate_secret_key()`
@@ -444,7 +444,7 @@ cd site
 wrangler pages deploy .
 ```
 
-> **Status atual**: o site ja funciona e e independente. O sync SQLite -> KV (backend gravando ofertas no KV em vez de so no SQLite) ainda **nao existe** -- hoje o KV e populado manualmente. Isso e uma das tarefas futuras (Task 8 no `AUDIT_REPORT.md`).
+> **Status atual**: o site ja funciona e e independente. O sync SQLite -> KV (backend gravando ofertas no KV em vez de so no SQLite) ainda **nao existe** -- hoje o KV e populado manualmente. Isso e uma das tarefas futuras (Task 8 em `docs/tasks/planned/task_8.md`). Auditoria tecnica recente: `docs/auditoria_28-08-2026/`.
 
 ---
 

@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     playwright_headless: bool = True
     scraper_timeout_ms: int = 30_000
     scraper_proxies: str = ""
+    max_concurrent_ml_scrapes: int = 1
 
     # WebUI auth
     webui_users_path: Path = Path("data/webui_users.txt")

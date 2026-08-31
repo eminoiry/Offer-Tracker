@@ -1,3 +1,33 @@
+# Task 7.9 — Concluída
+
+**Data:** 31/08/2026
+
+## O que foi feito
+
+1. **`adapters/mercadolivre.py`** — `_find_first_locator()` substitui cadeia `or` entre
+   `Locator`s em `_follow_affiliate_redirect`.
+2. **Handler `on_response` meli.la** — log WARNING com exceção antes de `set_result(None)`.
+3. **Semáforo ML** — `_get_ml_scrape_semaphore()` + `async with` em `get_deal_info`;
+   `max_concurrent_ml_scrapes` em `config.py` (default 1).
+4. **`config.py` / `.env.example`** — `MAX_CONCURRENT_ML_SCRAPES=1`.
+5. **`tests/test_mercadolivre_adapter.py`** — testes de locator chain e serialização do
+   semáforo.
+
+## Arquivos alterados
+
+- `adapters/mercadolivre.py`
+- `config.py`
+- `.env.example`
+- `tests/test_mercadolivre_adapter.py`
+
+## Validação
+
+- `python -m pytest tests/ -v` → **118 passed** (+2 novos)
+- Sem `or page.locator` em `mercadolivre.py`
+- Semáforo `_get_ml_scrape_semaphore` presente
+
+---
+
 Task 7.9 — Correções no adapter do Mercado Livre (bug de locator, log ausente, limite de concorrência)
 Contexto: projeto Offer Tracker. A auditoria de 28-08-2026 encontrou 3 problemas em
 adapters/mercadolivre.py, todos no mesmo arquivo, corrigidos juntos nesta task.

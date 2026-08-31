@@ -12,16 +12,16 @@ Requisitos:
    variável de ambiente/secret do Cloudflare Pages chamada SYNC_API_TOKEN (configurada
    via painel da Cloudflare ou `wrangler pages secret put`, não hardcoded no código). Se o
    token não bater, retornar 401 sem revelar detalhes do motivo da falha.
-3. Corpo esperado (JSON): { slug, marketplace, title, price, image_url, affiliate_link,
+3. Corpo esperado (JSON): { slug, marketplace, title, price, image_url, affiliate_url,
    source, created_at }. Validar que todos os campos obrigatórios estão presentes e com
    tipos corretos (slug e title como string não vazia, price como número, etc.) — se
    inválido, retornar 400 com mensagem clara do campo problemático.
 4. Ao receber um payload válido:
    a. Gravar no KV a chave "offer:<slug>" com o JSON completo (incluindo
-      affiliate_link).
+      affiliate_url).
    b. Atualizar a chave "offers:recent": ler o array atual (ou array vazio se não
       existir), inserir a nova oferta no início (mais recente primeiro), remover
-      affiliate_link do objeto antes de guardar nesse array (a listagem da grade não
+      affiliate_url do objeto antes de guardar nesse array (a listagem da grade não
       precisa do link de afiliado, só a LP individual precisa), truncar o array pra no
       máximo 100 itens (remover os mais antigos que excederem o limite), e gravar de
       volta.

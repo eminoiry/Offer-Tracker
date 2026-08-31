@@ -78,3 +78,17 @@ técnica: force-push não garante remoção imediata de commits antigos dos serv
 GitHub (podem ficar acessíveis por SHA direto por um período de retenção) — não é uma
 preocupação crítica aqui porque o conteúdo purgado era identificador pessoal, não
 credencial secreta, mas vale lembrar antes de assumir que "sumiu de vez".
+
+## `rotate_secret_key()` em cada startup invalida sessões WebUI
+
+**Contexto:** `main.py` chama `rotate_secret_key()` no lifespan do FastAPI antes de montar
+as rotas WebUI. Isso gera uma nova chave de sessão (persistida em `data/.secret_key`) e
+invalida cookies de sessão existentes.
+
+**Decisão:** manter esse comportamento — é intencional. Após cada restart do container ou
+redeploy, o admin precisa fazer login novamente no WebUI. Evita sessões órfãs com chave
+antiga após recriação do volume ou restore de backup, e reduz risco de sessão persistida
+após incidente de segurança.
+
+**Trade-off aceito:** inconveniência de re-login após cada restart vs. segurança e
+consistência da chave de sessão com o estado atual do processo.
