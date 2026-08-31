@@ -70,7 +70,7 @@ gate, threads de retorno via WebUI + Telegram) mas reimplementando/revisando por
 
 ## Purga de histórico do Git antes de tornar o repositório público
 
-Repositório `eminoiry/Offer-Tracker` sempre foi privado. Antes de planejar torná-lo
+Repositório **Offer-Tracker** sempre foi privado. Antes de planejar torná-lo
 público, uma sessão de IA rodou `git filter-repo --replace-text` pra remover referências
 a identificadores pessoais (usuário/canal do Telegram) do histórico de commits, seguido de
 force-push. Executado com sucesso, suite de testes validada no commit resultante. Ressalva

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from adapters.base import BaseMarketplaceAdapter
 from adapters.url_resolver import clean_affiliate_params, resolve_redirect
-from core.db import insert_offer
+from core.db import get_offer_by_id, insert_offer
 from core.models import DealData
 from core.monitor import LogLevel, event_bus
+from core.site_sync import sync_offer_to_site
 
 
 class AffiliateRouter:
@@ -45,6 +46,16 @@ class AffiliateRouter:
                 f"Offer persisted: {deal.title[:50]} (id={row_id})",
                 source="router",
             )
+            offer_row = get_offer_by_id(row_id)
+            if offer_row is not None:
+                deal.slug = offer_row["slug"]
+                deal.site_synced = await sync_offer_to_site(offer_row)
+            else:
+                event_bus.log(
+                    f"Failed to load offer row for site sync (id={row_id})",
+                    level=LogLevel.WARNING,
+                    source="router",
+                )
         else:
             event_bus.log(
                 f"Failed to persist offer: {deal.title[:50]}",

@@ -1,3 +1,47 @@
+# Task 9 — Concluída
+
+**Data:** 31/08/2026
+
+## O que foi feito
+
+1. **`config.py`** — `site_sync_url` e `site_sync_token` (SecretStr).
+2. **`.env.example`** — `SITE_SYNC_URL` e `SITE_SYNC_TOKEN` documentados (placeholders vazios).
+3. **`core/site_sync.py`** — `sync_offer_to_site(offer: dict) -> bool`: POST com httpx,
+   timeout 5s, Bearer auth, payload `affiliate_url` (Task 8), best-effort com EventBus.
+4. **`core/router.py`** — após `insert_offer`, busca linha persistida e chama sync;
+   resultado em `deal.site_synced`.
+5. **`core/models.py`** — campo `site_synced: bool = False` em `DealData`.
+6. **`core/db.py`** — `get_offer_by_id()` para montar payload com `slug` e `created_at`.
+7. **`tests/test_site_sync.py`** — 6 testes (sucesso, timeout, 401, 500, skip sem config,
+   router dispara sync com payload correto). Sem rede real.
+
+## Arquivos alterados
+
+- `config.py`
+- `.env.example`
+- `core/site_sync.py` (novo)
+- `core/router.py`
+- `core/models.py`
+- `core/db.py`
+- `tests/test_site_sync.py` (novo)
+- `README.md`, `site/README.md` (status)
+
+## Validação
+
+- `python -m pytest tests/ -v` → **124 passed**
+- Critério de aceite: mocks cobrem sucesso/falhas; router integração verifica chamada HTTP.
+
+## Configuração em produção (homelab)
+
+No `.env` do TV box (gitignored), não no repo:
+
+```
+SITE_SYNC_URL=https://<projeto>.pages.dev/api/offers
+SITE_SYNC_TOKEN=<mesmo valor que SYNC_API_TOKEN no Cloudflare>
+```
+
+---
+
 Task 9 — Cliente de sincronização no backend Python (homelab → Cloudflare)
 Contexto: projeto "Offer Tracker". O backend Python (FastAPI + bot Telegram, já existente,
 com persistência em SQLite via core/db.py) precisa, a cada oferta nova processada, enviar

@@ -24,6 +24,8 @@ class DealData(BaseModel):
     available: bool = True
     discount_percent: float | None = Field(default=None)
     needs_manual_review: bool = False
+    site_synced: bool = False
+    slug: str | None = None
 
     @model_validator(mode="after")
     def compute_discount(self) -> "DealData":

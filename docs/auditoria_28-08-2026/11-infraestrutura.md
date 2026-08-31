@@ -79,7 +79,7 @@ Fallback dev: `public/_data/` para JSON estático (`kv.js`).
 
 ## Git / GitHub
 
-- Repo privado `eminoiry/Offer-Tracker`
+- Repo privado **Offer-Tracker** (não versionar URL do remote nem handles pessoais nos docs)
 - `git filter-repo` + force-push documentado (identificadores pessoais, não secrets)
 - Ressalva retenção SHA no GitHub — ver `DECISIONS.md`
 

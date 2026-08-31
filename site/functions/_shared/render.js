@@ -59,6 +59,33 @@ export function formatDate(iso) {
 }
 
 // ---------------------------------------------------------------------------
+// Site branding (public Cloudflare Pages only)
+// ---------------------------------------------------------------------------
+
+export const SITE_BRAND = "Ofertas Mateus & Evelyn";
+
+/**
+ * Shared page header. Optional `subLink`: { href, label } for right-side nav.
+ */
+export function siteHeaderHtml(subLink) {
+  const sub = subLink
+    ? `<a class="sub" href="${escapeHTML(subLink.href)}">${escapeHTML(subLink.label)}</a>`
+    : "";
+  return `
+<header class="header">
+  <h1>${escapeHTML(SITE_BRAND)}</h1>
+  ${sub}
+</header>`;
+}
+
+export function siteFooterHtml() {
+  return `
+<footer class="footer">
+  ${escapeHTML(SITE_BRAND)} &mdash; Shopee &amp; Mercado Livre
+</footer>`;
+}
+
+// ---------------------------------------------------------------------------
 // Template parts — header / footer (shared across every page)
 // ---------------------------------------------------------------------------
 
@@ -72,7 +99,7 @@ export function htmlPage(title, children) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${escapeHTML(title)} — Ofertas Bat Caverna</title>
+  <title>${escapeHTML(title)} — ${escapeHTML(SITE_BRAND)}</title>
   <style>${BASE_CSS}</style>
 </head>
 <body>

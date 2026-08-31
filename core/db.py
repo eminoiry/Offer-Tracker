@@ -250,6 +250,33 @@ def insert_offer(deal: DealData, source: str = "bot") -> int | None:
         return None
 
 
+def get_offer_by_id(row_id: int) -> dict | None:
+    """Fetch a single offer by internal id."""
+    try:
+        SessionLocal = _get_session_factory()
+        with SessionLocal() as session:
+            offer = session.query(Offer).filter(Offer.id == row_id).first()
+            if not offer:
+                return None
+            return {
+                "id": offer.id,
+                "slug": offer.slug,
+                "marketplace": offer.marketplace,
+                "title": offer.title,
+                "price": offer.price,
+                "original_price": offer.original_price,
+                "discount_percent": offer.discount_percent,
+                "image_url": offer.image_url,
+                "affiliate_url": offer.affiliate_url,
+                "source_url": offer.source_url,
+                "source": offer.source,
+                "created_at": offer.created_at.isoformat() if offer.created_at else None,
+            }
+    except Exception:
+        logger.exception("Failed to fetch offer by id: %s", row_id)
+        return None
+
+
 def get_offer_by_slug(slug: str) -> dict | None:
     """Fetch a single offer by slug."""
     try:

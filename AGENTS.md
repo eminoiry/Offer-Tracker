@@ -23,26 +23,31 @@ Tailscale.
 1. **Nunca commitar segredos.** `.env`, `data/*.db`, `data/*.json`, `data/.secret_key`,
    `data/webui_users.txt`, `data/.password_flags` já estão no `.gitignore` — confirme que
    continuam lá antes de qualquer commit, nunca assuma.
-2. **Nunca rodar operação destrutiva de git** (`git filter-repo`, `push --force`,
+2. **Não versionar identificadores pessoais em docs** (handles Telegram, nomes de canal,
+   URLs de repo com owner real, tokens, IDs de KV). Use placeholders em arquivos
+   commitados; detalhes operacionais ficam no `.env`, `wrangler.toml` (gitignored) ou
+   notas locais.
+3. **Nunca rodar operação destrutiva de git** (`git filter-repo`, `push --force`,
    `reset --hard` em `main`, `git stash drop`) sem antes explicar o plano em texto e
    esperar confirmação explícita do usuário. Sem exceção, mesmo que pareça óbvio.
-3. **Tasks que tocam mais de ~3 arquivos: divida em passos menores.** Não tente "planejar
+4. **Tasks que tocam mais de ~3 arquivos: divida em passos menores.** Não tente "planejar
    e implementar tudo de uma vez" numa sessão só. Isso já causou uma sessão travada em
    loop de repetição e um bug (`retry_url` indefinido) que passou despercebido — ver o
    incidente do `captcha_gate` em `docs/DECISIONS.md`. Prefira: um módulo por vez, rodar
    testes, só então o próximo.
-4. **Rode `python -m pytest tests/ -v` depois de qualquer mudança no backend.** Não
+5. **Rode `python -m pytest tests/ -v` depois de qualquer mudança no backend.** Não
    considere a task concluída se algum teste quebrar sem explicação clara do porquê.
-5. **Nomes de campo de oferta são fixos** (ver `docs/DATA_SCHEMA.md` antes de tocar em
+6. **Nomes de campo de oferta são fixos** (ver `docs/DATA_SCHEMA.md` antes de tocar em
    `core/db.py`, `core/router.py`, ou qualquer coisa em `site/functions/`):
    `affiliate_url` (NÃO `affiliate_link`), `source_url`, `original_price`,
    `discount_percent`, `price` (sempre float/número, nunca string).
-6. **Erros não podem ser engolidos silenciosamente.** `except Exception: return None/[]`
+7. **Erros não podem ser engolidos silenciosamente.** `except Exception: return None/[]`
    sem log é proibido neste projeto — já foi um problema real (ver `docs/DECISIONS.md`).
    Sempre logar antes de retornar um fallback.
-7. **O site em `site/` (Cloudflare Pages) é JavaScript, separado do backend Python.** Não
+8. **O site em `site/` (Cloudflare Pages) é JavaScript, separado do backend Python.** Não
    confunda os dois sistemas — eles só se conectam via HTTP (endpoint de sync), nunca
-   compartilham código ou processo.
+   compartilham código ou processo. Deploy e `POST /api/offers`: ver `site/README.md`
+   (URL e branch **production** do dashboard; nunca commitar tokens nem `wrangler.toml` real).
 
 ## Convenções
 

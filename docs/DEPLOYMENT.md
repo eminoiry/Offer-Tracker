@@ -43,13 +43,46 @@ projeto, fica só em rede local/Tailscale — nunca exposto à internet pública
 ## Site: Cloudflare Pages + Functions + KV
 
 - Deploy separado do backend, feito via `wrangler` (não depende de GitHub — pode ser
-  deployado direto da CLI).
-- Namespace de KV configurado (`OFFERS_KV`), binding em `site/wrangler.toml`.
-- Domínio: subdomínio gratuito `*.pages.dev` por enquanto.
+  deployado direto da CLI). Guia operacional: **`site/README.md`**.
+- Namespace de KV configurado (`OFFERS_KV`), binding em `site/wrangler.toml` (gitignored;
+  modelo versionado: `site/wrangler.example.toml` com placeholders).
+- Domínio: subdomínio `*.pages.dev` (ou custom domain no dashboard).
+
+### Production vs Preview (crítico)
+
+Cloudflare Pages mantém **production** e **preview** separados. A URL pública
+(`https://<projeto>.pages.dev`) só atualiza quando o deploy entra em **Production**.
+
+- A **production branch** é configurada no dashboard (Settings → Builds & deployments).
+  Pode ser `main`, `production`, ou outro — **confira no painel**, não assuma.
+- `wrangler pages deploy` com `--branch <nome>`: se o nome bate com a production branch,
+  o deploy vai a production; caso contrário, vira **preview** (URL com hash).
+- Preview pode ter Cloudflare Access — curl sem login falha com 302.
+- Backend homelab e testes manuais de `POST /api/offers` devem usar a URL de **production**.
+
+Exemplo (substitua placeholders; nunca commite nome real + secrets):
+
+```bash
+cd site
+wrangler pages deploy . \
+  --project-name <PAGES_PROJECT_NAME> \
+  --branch <PRODUCTION_BRANCH> \
+  --commit-dirty=true
+```
+
+Secret `SYNC_API_TOKEN`: `wrangler pages secret put SYNC_API_TOKEN` (valor interativo;
+não versionar). Backend homelab: mesmo valor em `SITE_SYNC_TOKEN` no `.env` (ver
+`docs/DEPLOYMENT.md`).
+
+### Aviso wrangler “uncommitted changes”
+
+Wrangler detecta alterações git não commitadas no working tree. O deploy usa o disco
+local; o aviso só indica que não há commit correspondente. `--commit-dirty=true` silencia
+o aviso sem alterar o payload enviado.
 
 ## Git / GitHub
 
-- Repositório `eminoiry/Offer-Tracker`, **sempre privado** até o momento (nunca foi
+- Repositório **Offer-Tracker**, **sempre privado** até o momento (nunca foi
   público — importante saber isso antes de decidir se credenciais antigas precisam ser
   rotacionadas).
 - Passou por um `git filter-repo` + force-push pra purgar identificadores pessoais

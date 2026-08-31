@@ -15,6 +15,8 @@ import {
   marketplaceLabel,
   formatDate,
   htmlPage,
+  siteHeaderHtml,
+  siteFooterHtml,
 } from "./_shared/render.js";
 import { getRecentOffers } from "./_shared/kv.js";
 
@@ -36,17 +38,13 @@ export async function onRequestGet(context) {
        </div>`;
 
   const body = `
-<header class="header">
-  <h1><span>Ofertas</span> Bat Caverna</h1>
-</header>
+${siteHeaderHtml()}
 <main class="main">
   <div class="grid">
     ${cardsHTML}
   </div>
 </main>
-<footer class="footer">
-  Ofertas Bat Caverna &mdash; Shopee &amp; Mercado Livre
-</footer>`;
+${siteFooterHtml()}`;
 
   return new Response(htmlPage("Ofertas", body), {
     headers: { "content-type": "text/html;charset=utf-8" },

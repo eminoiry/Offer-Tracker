@@ -51,6 +51,11 @@ class Settings(BaseSettings):
     webui_admin_usernames: list[str] = Field(default_factory=list)
     secret_key_path: Path = Path("data/.secret_key")
 
+    # Site sync (Cloudflare Pages POST /api/offers — Task 8/9)
+    site_sync_url: str = ""
+    site_sync_token: SecretStr = Field(default=SecretStr(""))
+    site_base_url: str = ""
+
     @property
     def proxy_list(self) -> list[str]:
         if not self.scraper_proxies:

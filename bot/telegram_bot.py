@@ -12,6 +12,7 @@ from config import Settings
 from core.models import DealData
 from core.monitor import LogLevel, event_bus
 from core.router import AffiliateRouter
+from notifications import notify_admins
 
 
 class TelegramDealsBot:
@@ -27,6 +28,28 @@ class TelegramDealsBot:
         if not username:
             return False
         return username in self.settings.telegram_admin_usernames
+
+    def _deal_public_url(self, deal: DealData) -> str:
+        """Site LP when sync succeeded; affiliate URL as fallback."""
+        if deal.site_synced and deal.slug:
+            base = (self.settings.site_base_url or "").strip().rstrip("/")
+            if base:
+                return f"{base}/oferta/{deal.slug}"
+        return deal.affiliate_url
+
+    async def _notify_sync_failure_if_needed(self, deal: DealData) -> None:
+        if deal.site_synced or not deal.slug:
+            return
+        if not self.application:
+            return
+        message = (
+            "⚠️ Falha na sincronização com o site para esta oferta.\n"
+            f"slug: {deal.slug}\n"
+            f"título: {deal.title}\n"
+            f"afiliado: {deal.affiliate_url}\n"
+            f"origem: {deal.source_url}"
+        )
+        await notify_admins(message)
 
     def build_application(self) -> Application:
         token = self.settings.telegram_bot_token.get_secret_value()
@@ -93,10 +116,12 @@ class TelegramDealsBot:
         await update.message.reply_chat_action("typing")
         try:
             deal = await self.router.resolve(url)
+            public_url = self._deal_public_url(deal)
             if publish and self.settings.telegram_deals_channel_id:
-                await self.post_deal(deal)
+                await self.post_deal(deal, public_url=public_url)
+                await self._notify_sync_failure_if_needed(deal)
             await update.message.reply_text(
-                self._format_deal_preview(deal),
+                self._format_deal_preview(deal, public_url),
                 parse_mode=ParseMode.HTML,
                 disable_web_page_preview=False,
             )
@@ -109,14 +134,15 @@ class TelegramDealsBot:
             )
             return None
 
-    async def post_deal(self, deal: DealData) -> None:
+    async def post_deal(self, deal: DealData, public_url: str | None = None) -> None:
         if not self.application:
             raise RuntimeError("Telegram application not started")
 
         channel = self.settings.telegram_deals_channel_id
+        buy_url = public_url or self._deal_public_url(deal)
         caption = self._format_deal_caption(deal)
         keyboard = InlineKeyboardMarkup(
-            [[InlineKeyboardButton("Comprar com desconto", url=deal.affiliate_url)]]
+            [[InlineKeyboardButton("Comprar com desconto", url=buy_url)]]
         )
 
         if deal.image_url:
@@ -151,12 +177,13 @@ class TelegramDealsBot:
         return "\n".join(lines)
 
     @staticmethod
-    def _format_deal_preview(deal: DealData) -> str:
+    def _format_deal_preview(deal: DealData, public_url: str) -> str:
         marketplace_name = "Shopee" if deal.marketplace == "shopee" else "Mercado Livre"
         discount = f" ({deal.discount_percent:.0f}% off)" if deal.discount_percent else ""
+        link_label = "Ver oferta" if deal.site_synced else "Link afiliado"
         return (
             f"✅ <b>{deal.title}</b>\n"
             f"R$ {deal.price:,.2f}{discount}\n"
             f"Fonte: {marketplace_name}\n"
-            f"<a href='{deal.affiliate_url}'>Link afiliado</a>"
+            f"<a href='{public_url}'>{link_label}</a>"
         )

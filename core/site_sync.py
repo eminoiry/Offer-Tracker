@@ -1,0 +1,96 @@
+"""Sync offers from SQLite to the public Cloudflare Pages site (POST /api/offers)."""
+
+from __future__ import annotations
+
+import logging
+
+import httpx
+
+from config import get_settings
+from core.monitor import LogLevel, event_bus
+
+logger = logging.getLogger(__name__)
+
+SYNC_TIMEOUT_SECONDS = 5.0
+
+
+def _build_payload(offer: dict) -> dict:
+    payload = {
+        "slug": offer["slug"],
+        "marketplace": offer["marketplace"],
+        "title": offer["title"],
+        "price": offer["price"],
+        "image_url": offer.get("image_url") or "",
+        "affiliate_url": offer["affiliate_url"],
+        "source": offer["source"],
+        "created_at": offer["created_at"],
+    }
+    if offer.get("original_price") is not None:
+        payload["original_price"] = offer["original_price"]
+    if offer.get("discount_percent") is not None:
+        payload["discount_percent"] = offer["discount_percent"]
+    if offer.get("source_url"):
+        payload["source_url"] = offer["source_url"]
+    return payload
+
+
+async def sync_offer_to_site(offer: dict) -> bool:
+    """POST offer payload to Cloudflare Pages. Best-effort; never raises to caller."""
+    settings = get_settings()
+    url = (settings.site_sync_url or "").strip()
+    token = settings.site_sync_token.get_secret_value().strip()
+
+    if not url or not token:
+        event_bus.log(
+            "Site sync skipped: SITE_SYNC_URL or SITE_SYNC_TOKEN not configured",
+            level=LogLevel.WARNING,
+            source="site_sync",
+        )
+        return False
+
+    payload = _build_payload(offer)
+
+    try:
+        async with httpx.AsyncClient(timeout=SYNC_TIMEOUT_SECONDS) as client:
+            response = await client.post(
+                url,
+                json=payload,
+                headers={"Authorization": f"Bearer {token}"},
+            )
+    except httpx.TimeoutException:
+        event_bus.log(
+            f"Site sync timed out for slug={payload['slug']}",
+            level=LogLevel.WARNING,
+            source="site_sync",
+        )
+        return False
+    except httpx.HTTPError as exc:
+        logger.warning("Site sync HTTP error for slug=%s: %s", payload["slug"], exc)
+        event_bus.log(
+            f"Site sync network error for slug={payload['slug']}",
+            level=LogLevel.WARNING,
+            source="site_sync",
+        )
+        return False
+    except Exception:
+        logger.exception("Unexpected site sync error for slug=%s", payload["slug"])
+        event_bus.log(
+            f"Site sync failed for slug={payload['slug']}",
+            level=LogLevel.WARNING,
+            source="site_sync",
+        )
+        return False
+
+    if response.status_code == 200:
+        event_bus.log(
+            f"Offer synced to site: {payload['slug']}",
+            source="site_sync",
+        )
+        return True
+
+    event_bus.log(
+        f"Site sync failed for slug={payload['slug']}: HTTP {response.status_code}",
+        level=LogLevel.WARNING,
+        source="site_sync",
+    )
+    return False

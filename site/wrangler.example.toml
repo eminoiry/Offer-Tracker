@@ -18,6 +18,10 @@
 
 name = "offer-tracker-site"
 compatibility_date = "2024-12-01"
+pages_build_output_dir = "."
+
+# Production branch do projeto Pages fica no dashboard (ex.: main ou production).
+# Deploy CLI: wrangler pages deploy . --project-name <nome> --branch <production-branch>
 
 # ---------------------------------------------------------------------------
 # KV namespace binding
@@ -27,3 +31,9 @@ compatibility_date = "2024-12-01"
 binding = "OFFERS_KV"
 id = "REPLACE_ME_KV_NAMESPACE_ID"
 preview_id = "REPLACE_ME_KV_NAMESPACE_PREVIEW_ID"
+
+# ---------------------------------------------------------------------------
+# Secret para POST /api/offers (NUNCA commitar o valor real)
+# ---------------------------------------------------------------------------
+# Producao: wrangler pages secret put SYNC_API_TOKEN
+# Dev local: crie site/.dev.vars com SYNC_API_TOKEN=... (ver site/README.md)

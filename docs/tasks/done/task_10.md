@@ -1,3 +1,40 @@
+# Task 10 — Concluída
+
+**Data:** 31/08/2026
+
+## O que foi feito
+
+1. **`config.py`** + **`.env.example`** — `site_base_url` / `SITE_BASE_URL`.
+2. **`core/models.py`** — campo `slug` em `DealData` (preenchido pelo router após persist).
+3. **`core/router.py`** — define `deal.slug` ao carregar linha do SQLite.
+4. **`bot/telegram_bot.py`** — `_deal_public_url()`, preview e botão "Comprar" usam LP do
+   site quando `site_synced`; fallback em `affiliate_url`; aviso aos admins via
+   `notify_admins()` quando sync falha (não no caption do canal).
+5. **`tests/test_telegram_bot.py`** — 9 testes (URL pública, preview, botão, aviso admin).
+
+## Arquivos alterados
+
+- `config.py`
+- `.env.example`
+- `core/models.py`
+- `core/router.py`
+- `bot/telegram_bot.py`
+- `tests/test_telegram_bot.py` (novo)
+
+## Validação
+
+- `python -m pytest tests/ -v` → **133 passed**
+
+## Configuração (.env)
+
+```
+SITE_BASE_URL=https://<projeto>.pages.dev
+```
+
+(URL de **production**, sem barra final — junto com `SITE_SYNC_URL` / `SITE_SYNC_TOKEN`.)
+
+---
+
 Task 10 — Bot devolve o link do site em vez do link de afiliado cru
 Contexto: projeto "Offer Tracker". Hoje, quando alguém manda um link de produto no bot do
 Telegram, o fluxo resolve o link de afiliado e devolve/posta esse link diretamente. Com o

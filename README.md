@@ -439,12 +439,19 @@ O `wrangler.toml` e **local** (gitignored): contem os IDs reais do seu namespace
 
 ### Deploy
 
+Ver **`site/README.md`** (production branch, secrets, teste de API). Resumo:
+
 ```bash
 cd site
-wrangler pages deploy .
+wrangler pages deploy . --project-name <PAGES_PROJECT_NAME> --branch <PRODUCTION_BRANCH> --commit-dirty=true
 ```
 
-> **Status atual**: o site ja funciona e e independente. O sync SQLite -> KV (backend gravando ofertas no KV em vez de so no SQLite) ainda **nao existe** -- hoje o KV e populado manualmente. Isso e uma das tarefas futuras (Task 8 em `docs/tasks/planned/task_8.md`). Auditoria tecnica recente: `docs/auditoria_28-08-2026/`.
+Use a production branch do dashboard — deploy na branch errada só atualiza preview.
+
+> **Status atual**: o site e o backend estão ligados via `POST /api/offers` (Tasks 8+9).
+> Cada oferta persistida no SQLite é sincronizada ao KV automaticamente quando
+> `SITE_SYNC_URL` e `SITE_SYNC_TOKEN` estão no `.env`. Ver `site/README.md` e
+> `docs/DEPLOYMENT.md`. Auditoria tecnica recente: `docs/auditoria_28-08-2026/`.
 
 ---
 

@@ -1,3 +1,46 @@
+# Task 8 — Concluída
+
+**Data:** 31/08/2026
+
+## O que foi feito
+
+1. **`site/functions/api/offers.js`** — `POST /api/offers` com:
+   - 405 para métodos não-POST
+   - Auth `Authorization: Bearer <SYNC_API_TOKEN>` (401 genérico se falha)
+   - Validação de payload com mensagens por campo (400)
+   - Grava `offer:<slug>` (JSON completo com `affiliate_url`)
+   - Atualiza `offers:recent` (sem `affiliate_url`, máx. 100, mais recente primeiro)
+   - 200 `{ ok: true, slug }` em sucesso; 500 genérico em falha de KV
+2. **`site/README.md`** — Dev, deploy, configuração de `SYNC_API_TOKEN` e exemplo curl.
+3. **`site/wrangler.example.toml`** — Comentário sobre secret e `.dev.vars`.
+4. **`site/scripts/test-post-offer.json`** / **`test-post-missing-slug.json`** — Fixtures para teste manual.
+
+## Arquivos alterados
+
+- `site/functions/api/offers.js` (novo)
+- `site/README.md` (novo)
+- `site/wrangler.example.toml`
+- `site/scripts/test-post-offer.json` (novo)
+- `site/scripts/test-post-missing-slug.json` (novo)
+
+## Validação (critério de aceite)
+
+`wrangler pages dev` + `site/.dev.vars` com `SYNC_API_TOKEN`:
+
+| Teste | Resultado |
+|-------|-----------|
+| POST sem token | 401 `Unauthorized` |
+| POST token errado | 401 `Unauthorized` |
+| POST sem `slug` | 400 `Missing required field: slug` |
+| POST válido | 200 `{"ok":true,"slug":"teste-curl"}` |
+| GET `/api/offers` | 405 |
+| `GET /` após POST | slug `teste-curl` na grade |
+| `GET /oferta/teste-curl` | título da oferta renderizado |
+
+Sem mudança no backend Python (sync homelab → KV é Task 9).
+
+---
+
 Task 8 — Endpoint de escrita autenticado (POST /api/offers)
 Contexto: projeto "Offer Tracker". A Task 7 criou as rotas públicas de leitura do site
 (site/functions/). Agora precisamos da rota que o backend Python do homelab vai chamar

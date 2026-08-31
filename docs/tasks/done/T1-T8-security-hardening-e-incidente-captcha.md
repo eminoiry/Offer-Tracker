@@ -22,19 +22,19 @@ backend↔site existe só porque outras tasks avançaram.
 | T5 | Trazer `DB_PATH` para `Settings` (`config.py` + `core/db.py`) | Concluído — `db_path: Path = Path("data/offers.db")` adicionado a `Settings`; `core/db.py` passou a ler de `get_settings().db_path` em vez de hardcoded. |
 | T6 | Remover `shopee_affiliate_id` (`config.py` + `.env.example`) | Concluído — campo não utilizado removido dos dois lugares. |
 | T7 | Documentar tabela de configuração no README | Concluído — tabela `.env → campo → uso → sensível?` adicionada. |
-| T8 | Auditoria final + purga de histórico (`eminoiry`/`ofertasbatcaverna`) + force-push + testes | Concluído — ver seção dedicada abaixo, é a parte mais delicada desta rodada. |
+| T8 | Auditoria final + purga de histórico (identificadores pessoais no Git) + force-push + testes | Concluído — ver seção dedicada abaixo, é a parte mais delicada desta rodada. |
 
 ### Detalhe do T8 — purga de histórico Git
 
 Motivo: remover do histórico de commits referências a identificadores pessoais (usuário
-Telegram `eminoiry`, nome de canal `ofertasbatcaverna`) que apareciam hardcoded em
-commits antigos, antes de considerar tornar o repositório público no futuro.
+e canal do Telegram) que apareciam hardcoded em commits antigos, antes de considerar
+tornar o repositório público no futuro. **Os valores exatos não são reproduzidos aqui**
+— ver regras de higiene em `AGENTS.md` (não commitar handles reais em docs versionados).
 
 Execução: `git-filter-repo --replace-text` (sintaxe usada: `origem==>destino`, **não**
 `origem==destino` — erro de sintaxe comum, documentado aqui pra não repetir). Resultado:
-histórico reescrito, novo HEAD gerado, force-push executado (`+ 65f9186...9a92732 main ->
-main (forced update)`), branch remota confirmada sem handles antigos, `origin` re-adicionado
-(`https://github.com/eminoiry/Offer-Tracker.git`), suíte completa validada no commit
+histórico reescrito, novo HEAD gerado, force-push executado, branch remota confirmada sem
+handles antigos, remote `origin` reconfigurado, suíte completa validada no commit
 resultante: **109 testes passando**.
 
 **Ressalva permanente** (ver também `docs/DEPLOYMENT.md`): force-push não garante remoção

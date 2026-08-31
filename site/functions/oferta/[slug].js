@@ -19,6 +19,8 @@ import {
   marketplaceLabel,
   formatDate,
   htmlPage,
+  siteHeaderHtml,
+  siteFooterHtml,
 } from "../_shared/render.js";
 import { getOfferBySlug } from "../_shared/kv.js";
 
@@ -46,10 +48,7 @@ export async function onRequestGet(context) {
     : "";
 
   const body = `
-<header class="header">
-  <h1><span>Ofertas</span> Bat Caverna</h1>
-  <a class="sub" href="/">Ver todas as ofertas</a>
-</header>
+${siteHeaderHtml({ href: "/", label: "Ver todas as ofertas" })}
 <main class="main">
   <article>
     <div class="offer-hero">
@@ -69,9 +68,7 @@ export async function onRequestGet(context) {
     </div>
   </article>
 </main>
-<footer class="footer">
-  Ofertas Bat Caverna &mdash; Shopee &amp; Mercado Livre
-</footer>`;
+${siteFooterHtml()}`;
 
   return new Response(htmlPage(offer.title || "Oferta", body), {
     headers: { "content-type": "text/html;charset=utf-8" },
@@ -84,10 +81,7 @@ export async function onRequestGet(context) {
 
 function notFound() {
   const body = `
-<header class="header">
-  <h1><span>Ofertas</span> Bat Caverna</h1>
-  <a class="sub" href="/">Voltar</a>
-</header>
+${siteHeaderHtml({ href: "/", label: "Voltar" })}
 <main class="main">
   <div class="not-found">
     <h2>Oferta nao encontrada ou expirada</h2>
@@ -97,9 +91,7 @@ function notFound() {
     <a class="btn btn-primary" href="/">Ver ofertas</a>
   </div>
 </main>
-<footer class="footer">
-  Ofertas Bat Caverna &mdash; Shopee &amp; Mercado Livre
-</footer>`;
+${siteFooterHtml()}`;
 
   return new Response(htmlPage("Oferta nao encontrada", body), {
     status: 404,
