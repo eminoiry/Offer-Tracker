@@ -44,34 +44,6 @@ _ml_scrape_semaphore: asyncio.Semaphore | None = None
 _ml_scrape_semaphore_limit: int | None = None
 
 
-def _debug_session_log(
-    location: str,
-    message: str,
-    data: dict,
-    hypothesis_id: str,
-) -> None:
-    # #region agent log
-    try:
-        with open("debug-d3daf1.log", "a", encoding="utf-8") as log_file:
-            log_file.write(
-                json.dumps(
-                    {
-                        "sessionId": "d3daf1",
-                        "location": location,
-                        "message": message,
-                        "data": data,
-                        "hypothesisId": hypothesis_id,
-                        "timestamp": int(datetime.now(timezone.utc).timestamp() * 1000),
-                    },
-                    ensure_ascii=False,
-                )
-                + "\n"
-            )
-    except OSError:
-        pass
-    # #endregion
-
-
 def _get_ml_scrape_semaphore(settings: Settings) -> asyncio.Semaphore:
     """Shared semaphore limiting concurrent ML Playwright scrapes."""
     global _ml_scrape_semaphore, _ml_scrape_semaphore_limit
@@ -108,16 +80,6 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
         clean_url = self._clean_ml_scrape_url(url)
         canonical_url = (
             await self._resolve_canonical_product_url_via_http(clean_url) or clean_url
-        )
-        _debug_session_log(
-            "mercadolivre.py:_get_deal_info_unlocked",
-            "canonical after HTTP resolve",
-            {
-                "clean_url": clean_url[:120],
-                "canonical_url": canonical_url[:120],
-                "is_product": self._is_ml_product_path(canonical_url),
-            },
-            "H1",
         )
 
         event_bus.log(
@@ -217,18 +179,6 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
                             or await self._first_attr(page, "figure img", "src")
                             or image_url
                         )
-
-                _debug_session_log(
-                    "mercadolivre.py:_get_deal_info_unlocked",
-                    "before createLink",
-                    {
-                        "page_url": page.url[:120],
-                        "canonical_url": canonical_url[:120],
-                        "price": price,
-                        "metadata_from_http": metadata_from_http,
-                    },
-                    "H2",
-                )
 
                 if self._looks_like_blocked_text(title):
                     await self._raise_if_blocked_page(page, canonical_url)
