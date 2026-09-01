@@ -4,18 +4,41 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from datetime import datetime, timedelta, timezone
-from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
+from html import unescape
+from urllib.parse import parse_qs, urlencode, urlparse, urlunparse, urljoin
+
+import httpx
 
 from adapters.base import BaseMarketplaceAdapter
-from adapters.browser import ml_browser_page
+from adapters.browser import _USER_AGENT, ml_browser_page
 from adapters.url_resolver import clean_affiliate_params
 from config import Settings
 from core.models import DealData, SourceType
 from core.monitor import LogLevel, event_bus
 
+logger = logging.getLogger(__name__)
+
 SESSION_EXPIRY_NOTIFICATION_COOLDOWN = timedelta(minutes=30)
+ML_PRODUCT_PATH_RE = re.compile(r"/p/MLB", re.IGNORECASE)
+ML_CREATE_LINK_URL = (
+    "https://www.mercadolivre.com.br/affiliate-program/api/v2/affiliates/createLink"
+)
+HTTP_API_TIMEOUT = 10.0
+ML_BLOCKED_URL_PATTERNS = (
+    "captcha",
+    "account-verification",
+    "abuse-captcha",
+    "captcha/wall",
+)
+ML_BLOCKED_TEXT_PATTERNS = (
+    "por segurança",
+    "complete esta etapa",
+    "para continuar, acesse",
+    "negative_traffic",
+)
 
 _ml_scrape_semaphore: asyncio.Semaphore | None = None
 _ml_scrape_semaphore_limit: int | None = None
@@ -54,8 +77,10 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
         event_bus.state.active_scraping_jobs += 1
         has_session = self.settings.mercadolivre_session_path.exists()
 
-        # Clean affiliate params before scraping
-        clean_url = clean_affiliate_params(url)
+        clean_url = self._clean_ml_scrape_url(url)
+        canonical_url = (
+            await self._resolve_canonical_product_url_via_http(clean_url) or clean_url
+        )
 
         event_bus.log(
             f"Scraping ML: {clean_url} (session={'active' if has_session else 'none'})",
@@ -63,45 +88,97 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
         )
 
         try:
-            async with ml_browser_page(self.settings) as (page, _ctx, session_ok):
-                await page.goto(
-                    clean_url,
-                    timeout=self.settings.scraper_timeout_ms,
-                    wait_until="domcontentloaded",
-                )
-                await page.wait_for_timeout(3000)
+            http_metadata = await self._fetch_metadata(canonical_url)
+            metadata_from_http = http_metadata is not None
 
-                # Detect expired session — landed on login page instead of product
-                if await self._is_on_login_page(page):
-                    self._handle_expired_session(clean_url)
-                    raise RuntimeError(
-                        "ML session expired — login page detected instead of product"
-                    )
+            title: str | None = None
+            price: float | None = None
+            original_price: float | None = None
+            image_url: str | None = None
 
-                # If we landed on an affiliate intermediate page, click "Ir para produto"
-                await self._follow_affiliate_redirect(page)
+            if http_metadata:
+                title = http_metadata.get("title")
+                price = http_metadata.get("price")
+                original_price = http_metadata.get("original_price")
+                image_url = http_metadata.get("image_url")
 
-                title = await self._first_text(
-                    page,
-                    ["h1.ui-pdp-title", "h1", "meta[property='og:title']"],
-                )
-                price = await self._extract_price(page)
-                original_price = await self._extract_original_price(page)
-                image_url = await self._first_attr(
-                    page, "meta[property='og:image']", "content"
-                ) or await self._first_attr(page, "figure img", "src")
-
-                affiliate_url = await self._extract_meli_la_via_api(page)
-                source_type = SourceType.SCRAPER
-
+                affiliate_url = await self._create_affiliate_link_via_api(canonical_url)
                 if affiliate_url:
                     event_bus.state.ml_session_active = True
                     event_bus.state.ml_pending_manual_review = 0
+                    deal = self._build_deal(
+                        title=title,
+                        price=price,
+                        original_price=original_price,
+                        image_url=image_url,
+                        affiliate_url=affiliate_url,
+                        source_url=url,
+                        source_type=SourceType.SCRAPER,
+                    )
+                    event_bus.state.success_count += 1
                     event_bus.log(
-                        f"Extracted meli.la link for: {title[:50] if title else url}",
+                        f"ML scrape OK (HTTP fast path): {deal.title[:60]}",
                         level=LogLevel.SUCCESS,
                         source="mercadolivre",
                     )
+                    return deal
+
+            async with ml_browser_page(self.settings) as (page, _ctx, session_ok):
+                if not metadata_from_http:
+                    await page.goto(
+                        canonical_url,
+                        timeout=self.settings.scraper_timeout_ms,
+                        wait_until="domcontentloaded",
+                    )
+                    await page.wait_for_timeout(3000)
+
+                    if await self._is_access_blocked_page(page):
+                        await self._raise_if_blocked_page(page, canonical_url)
+
+                    await self._follow_affiliate_redirect(page)
+
+                    title = await self._first_text(
+                        page,
+                        ["h1.ui-pdp-title", "h1", "meta[property='og:title']"],
+                    )
+                    price = await self._extract_price(page)
+                    original_price = await self._extract_original_price(page)
+                    image_url = await self._first_attr(
+                        page, "meta[property='og:image']", "content"
+                    ) or await self._first_attr(page, "figure img", "src")
+                else:
+                    await page.goto(
+                        canonical_url,
+                        timeout=self.settings.scraper_timeout_ms,
+                        wait_until="domcontentloaded",
+                    )
+                    await page.wait_for_timeout(3000)
+
+                    if await self._is_access_blocked_page(page):
+                        await self._raise_if_blocked_page(page, canonical_url)
+
+                    await self._follow_affiliate_redirect(page)
+
+                if self._looks_like_blocked_text(title):
+                    await self._raise_if_blocked_page(page, canonical_url)
+
+                affiliate_url = await self._create_affiliate_link_via_api(canonical_url)
+                affiliate_via_meli_la = False
+
+                if not affiliate_url:
+                    affiliate_url = await self._extract_meli_la_via_api(page)
+                    affiliate_via_meli_la = affiliate_url is not None
+
+                if affiliate_url:
+                    source_type = SourceType.SCRAPER
+                    event_bus.state.ml_session_active = True
+                    event_bus.state.ml_pending_manual_review = 0
+                    if affiliate_via_meli_la:
+                        event_bus.log(
+                            f"Extracted meli.la link for: {title[:50] if title else url}",
+                            level=LogLevel.SUCCESS,
+                            source="mercadolivre",
+                        )
                 else:
                     affiliate_url = await self._fallback_affiliate_url(url)
                     source_type = SourceType.SCRAPER_NEEDS_AUTH
@@ -116,14 +193,13 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
                         event_bus.state.ml_session_active = False
                         event_bus.state.ml_pending_manual_review += 1
 
-                deal = DealData(
-                    title=title or "Produto Mercado Livre",
-                    price=price or 0.0,
+                deal = self._build_deal(
+                    title=title,
+                    price=price,
                     original_price=original_price,
                     image_url=image_url,
                     affiliate_url=affiliate_url,
                     source_url=url,
-                    marketplace=self.name,
                     source_type=source_type,
                 )
 
@@ -148,6 +224,506 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
                 0, event_bus.state.active_scraping_jobs - 1
             )
 
+    def _build_deal(
+        self,
+        *,
+        title: str | None,
+        price: float | None,
+        original_price: float | None,
+        image_url: str | None,
+        affiliate_url: str,
+        source_url: str,
+        source_type: SourceType,
+    ) -> DealData:
+        return DealData(
+            title=title or "Produto Mercado Livre",
+            price=price or 0.0,
+            original_price=original_price,
+            image_url=image_url,
+            affiliate_url=affiliate_url,
+            source_url=source_url,
+            marketplace=self.name,
+            source_type=source_type,
+        )
+
+    async def _fetch_metadata(self, url: str) -> dict | None:
+        """Fetch product metadata via session HTTP (GET product page + parse og/meta)."""
+        clean_url = self._clean_ml_scrape_url(url)
+        session_path = self.settings.mercadolivre_session_path
+        if not session_path.exists():
+            event_bus.log(
+                "ML metadata skipped: no session file",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return None
+
+        cookies = self._load_ml_session_cookies(session_path)
+        if not cookies:
+            event_bus.log(
+                "ML metadata skipped: no mercadolivre.com.br cookies in session file",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return None
+
+        headers = {
+            "User-Agent": _USER_AGENT,
+            "Accept-Language": "pt-BR,pt;q=0.9",
+            "Accept": "text/html,application/xhtml+xml",
+        }
+
+        try:
+            async with httpx.AsyncClient(
+                timeout=HTTP_API_TIMEOUT,
+                follow_redirects=True,
+            ) as client:
+                response = await client.get(clean_url, cookies=cookies, headers=headers)
+        except httpx.TimeoutException:
+            event_bus.log(
+                "ML metadata session HTTP timed out",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return None
+        except httpx.HTTPError as exc:
+            logger.warning("ML metadata session HTTP error for url=%s: %s", clean_url, exc)
+            event_bus.log(
+                "ML metadata session HTTP network error",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return None
+        except Exception:
+            logger.exception("ML metadata session HTTP unexpected error for url=%s", clean_url)
+            event_bus.log(
+                "ML metadata session HTTP failed",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return None
+
+        if response.status_code != 200:
+            event_bus.log(
+                f"ML metadata session HTTP {response.status_code}",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return None
+
+        final_url = str(response.url).lower()
+        if any(pattern in final_url for pattern in ML_BLOCKED_URL_PATTERNS):
+            event_bus.log(
+                "ML metadata session HTTP landed on blocked page",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return None
+
+        metadata = self._parse_metadata_from_html(response.text)
+        if not metadata:
+            return None
+
+        if self._looks_like_blocked_text(metadata.get("title")):
+            return None
+
+        event_bus.log(
+            f"ML metadata via session HTTP: {metadata.get('title')}",
+            source="mercadolivre",
+        )
+        return metadata
+
+    @staticmethod
+    def _parse_metadata_from_html(html: str) -> dict | None:
+        def meta_content(prop: str) -> str | None:
+            for pattern in (
+                rf'property="{prop}"\s+content="([^"]+)"',
+                rf'content="([^"]+)"\s+property="{prop}"',
+                rf'itemprop="{prop}"\s+content="([^"]+)"',
+                rf'content="([^"]+)"\s+itemprop="{prop}"',
+            ):
+                match = re.search(pattern, html, re.IGNORECASE)
+                if match:
+                    return match.group(1).strip()
+            return None
+
+        raw_title = meta_content("og:title") or meta_content("title")
+        if not raw_title:
+            return None
+
+        title = raw_title
+        price: float | None = None
+        if " - R$" in raw_title:
+            title, price_part = raw_title.rsplit(" - R$", 1)
+            title = title.strip()
+            price = MercadoLivreAdapter._parse_price(price_part.strip())
+
+        price_raw = meta_content("product:price:amount") or meta_content("price")
+        if price_raw:
+            parsed = MercadoLivreAdapter._parse_price(price_raw)
+            if parsed is not None:
+                price = parsed
+
+        if price is None:
+            match = re.search(r'"price"\s*:\s*(\d+(?:\.\d+)?)', html)
+            if match:
+                try:
+                    price = float(match.group(1))
+                except ValueError:
+                    price = None
+
+        original_price: float | None = None
+        match_orig = re.search(r'"original_price"\s*:\s*(\d+(?:\.\d+)?)', html)
+        if match_orig:
+            try:
+                original_price = float(match_orig.group(1))
+            except ValueError:
+                original_price = None
+
+        image_url = meta_content("og:image")
+
+        return {
+            "title": title,
+            "price": price or 0.0,
+            "original_price": original_price,
+            "image_url": image_url,
+            "available": True,
+        }
+
+    async def _create_affiliate_link_via_api(self, url: str) -> str | None:
+        session_path = self.settings.mercadolivre_session_path
+        if not session_path.exists():
+            return None
+
+        tag = self.settings.mercadolivre_affiliate_tag.strip()
+        if not tag:
+            logger.debug("ML createLink skipped: mercadolivre_affiliate_tag not configured")
+            return None
+
+        cookies = self._load_ml_session_cookies(session_path)
+        if not cookies:
+            event_bus.log(
+                "ML createLink skipped: no mercadolivre.com.br cookies in session file",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return None
+
+        payload = {
+            "urls": [url],
+            "tag": tag,
+        }
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": _USER_AGENT,
+            "Referer": "https://www.mercadolivre.com.br/afiliados/linkbuilder",
+            "Origin": "https://www.mercadolivre.com.br",
+        }
+        csrf = cookies.get("_csrf")
+        if csrf:
+            headers["x-csrf-token"] = csrf
+
+        try:
+            async with httpx.AsyncClient(timeout=HTTP_API_TIMEOUT) as client:
+                response = await client.post(
+                    ML_CREATE_LINK_URL,
+                    json=payload,
+                    cookies=cookies,
+                    headers=headers,
+                )
+        except httpx.TimeoutException:
+            logger.warning("ML createLink API timed out for url=%s", url)
+            event_bus.log(
+                "ML createLink API timed out",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return None
+        except httpx.HTTPError as exc:
+            logger.warning("ML createLink API HTTP error for url=%s: %s", url, exc)
+            event_bus.log(
+                "ML createLink API network error",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return None
+        except Exception:
+            logger.exception("ML createLink API unexpected error for url=%s", url)
+            event_bus.log(
+                "ML createLink API failed",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return None
+
+        if response.status_code in (401, 403):
+            event_bus.log(
+                f"ML createLink API auth failed: HTTP {response.status_code}",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            self._handle_expired_session(url)
+            return None
+
+        if response.status_code != 200:
+            event_bus.log(
+                f"ML createLink API HTTP {response.status_code}",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return None
+
+        try:
+            data = response.json()
+        except Exception as exc:
+            logger.warning("ML createLink API invalid JSON: %s", exc)
+            event_bus.log(
+                "ML createLink API invalid JSON",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return None
+
+        affiliate_url = self._parse_create_link_response(data)
+        if affiliate_url:
+            event_bus.log(
+                f"ML affiliate via createLink: {affiliate_url}",
+                source="mercadolivre",
+            )
+            return affiliate_url
+
+        event_bus.log(
+            "ML createLink API response missing affiliate URL "
+            f"(urls={data.get('urls')!r}, total_success={data.get('total_success')!r}, "
+            f"total_error={data.get('total_error')!r}, status={data.get('status')!r})",
+            level=LogLevel.WARNING,
+            source="mercadolivre",
+        )
+        return None
+
+    @staticmethod
+    def _clean_ml_scrape_url(url: str) -> str:
+        cleaned = clean_affiliate_params(url)
+        parsed = urlparse(cleaned)
+        if parsed.fragment:
+            cleaned = urlunparse(parsed._replace(fragment=""))
+        return cleaned
+
+    @staticmethod
+    def _is_ml_product_path(url: str) -> bool:
+        return bool(ML_PRODUCT_PATH_RE.search(urlparse(url).path))
+
+    @staticmethod
+    def _extract_product_url_from_html(html: str, base_url: str) -> str | None:
+        """Parse product /p/MLB URL from affiliate landing or social page HTML."""
+        goto_patterns = (
+            r'<a[^>]+href="([^"]+)"[^>]*>\s*Ir para o produto',
+            r'<a[^>]+href="([^"]+)"[^>]*>\s*Ir para produto',
+            r'href="([^"]+)"[^>]*>\s*Ir para o produto',
+            r'href="([^"]+)"[^>]*>\s*Ir para produto',
+        )
+        for pattern in goto_patterns:
+            match = re.search(pattern, html, re.IGNORECASE)
+            if match:
+                resolved = urljoin(base_url, unescape(match.group(1).strip()))
+                if MercadoLivreAdapter._is_ml_product_path(resolved):
+                    return resolved
+
+        for match in re.finditer(r'href="([^"]*\/p\/MLB[^"]*)"', html, re.IGNORECASE):
+            resolved = urljoin(base_url, unescape(match.group(1).strip()))
+            if MercadoLivreAdapter._is_ml_product_path(resolved):
+                return resolved
+
+        canonical_patterns = (
+            r'<link[^>]+rel="canonical"[^>]+href="([^"]+)"',
+            r'<link[^>]+href="([^"]+)"[^>]+rel="canonical"',
+        )
+        for pattern in canonical_patterns:
+            match = re.search(pattern, html, re.IGNORECASE)
+            if match:
+                resolved = urljoin(base_url, unescape(match.group(1).strip()))
+                if MercadoLivreAdapter._is_ml_product_path(resolved):
+                    return resolved
+
+        return None
+
+    async def _resolve_canonical_product_url_via_http(self, url: str) -> str | None:
+        """Resolve /p/MLB product URL from social or affiliate landing pages via HTTP."""
+        clean_url = self._clean_ml_scrape_url(url)
+        if self._is_ml_product_path(clean_url):
+            return clean_url
+
+        session_path = self.settings.mercadolivre_session_path
+        if not session_path.exists():
+            event_bus.log(
+                "ML canonical URL resolve skipped: no session file",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return None
+
+        cookies = self._load_ml_session_cookies(session_path)
+        if not cookies:
+            event_bus.log(
+                "ML canonical URL resolve skipped: no mercadolivre.com.br cookies",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return None
+
+        headers = {
+            "User-Agent": _USER_AGENT,
+            "Accept-Language": "pt-BR,pt;q=0.9",
+            "Accept": "text/html,application/xhtml+xml",
+        }
+
+        current_url = clean_url
+        for hop in range(3):
+            try:
+                async with httpx.AsyncClient(
+                    timeout=HTTP_API_TIMEOUT,
+                    follow_redirects=True,
+                ) as client:
+                    response = await client.get(
+                        current_url, cookies=cookies, headers=headers
+                    )
+            except httpx.TimeoutException:
+                event_bus.log(
+                    "ML canonical URL resolve timed out",
+                    level=LogLevel.WARNING,
+                    source="mercadolivre",
+                )
+                return None
+            except httpx.HTTPError as exc:
+                logger.warning(
+                    "ML canonical URL resolve HTTP error for url=%s: %s", current_url, exc
+                )
+                event_bus.log(
+                    "ML canonical URL resolve network error",
+                    level=LogLevel.WARNING,
+                    source="mercadolivre",
+                )
+                return None
+            except Exception:
+                logger.exception(
+                    "ML canonical URL resolve unexpected error for url=%s", current_url
+                )
+                event_bus.log(
+                    "ML canonical URL resolve failed",
+                    level=LogLevel.WARNING,
+                    source="mercadolivre",
+                )
+                return None
+
+            if response.status_code != 200:
+                event_bus.log(
+                    f"ML canonical URL resolve HTTP {response.status_code}",
+                    level=LogLevel.WARNING,
+                    source="mercadolivre",
+                )
+                return None
+
+            final_url = self._clean_ml_scrape_url(str(response.url))
+            if self._is_ml_product_path(final_url):
+                event_bus.log(
+                    f"ML canonical URL via HTTP: {final_url}",
+                    source="mercadolivre",
+                )
+                return final_url
+
+            extracted = self._extract_product_url_from_html(response.text, final_url)
+            if extracted:
+                extracted_clean = self._clean_ml_scrape_url(extracted)
+                if self._is_ml_product_path(extracted_clean):
+                    event_bus.log(
+                        f"ML canonical URL via HTTP: {extracted_clean}",
+                        source="mercadolivre",
+                    )
+                    return extracted_clean
+                if hop < 2 and extracted_clean != current_url:
+                    event_bus.log(
+                        f"ML canonical URL hop {hop + 1}: following {extracted_clean[:80]}",
+                        source="mercadolivre",
+                    )
+                    current_url = extracted_clean
+                    continue
+
+            event_bus.log(
+                "ML canonical URL not found in landing page HTML",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return None
+
+        event_bus.log(
+            "ML canonical URL resolve exceeded hop limit",
+            level=LogLevel.WARNING,
+            source="mercadolivre",
+        )
+        return None
+
+    @staticmethod
+    def _looks_like_blocked_text(text: str | None) -> bool:
+        if not text:
+            return False
+        text_lower = text.lower()
+        return any(pattern in text_lower for pattern in ML_BLOCKED_TEXT_PATTERNS)
+
+    @staticmethod
+    def _parse_create_link_response(data: dict) -> str | None:
+        short_url = data.get("short_url")
+        if isinstance(short_url, str) and short_url.strip():
+            return short_url.strip()
+
+        links = data.get("links")
+        if isinstance(links, list) and links:
+            first = links[0]
+            if isinstance(first, dict):
+                link_short = first.get("short_url")
+                if isinstance(link_short, str) and link_short.strip():
+                    return link_short.strip()
+                link_url = first.get("url")
+                if isinstance(link_url, str) and link_url.strip():
+                    return link_url.strip()
+
+        urls = data.get("urls")
+        if isinstance(urls, list) and urls:
+            first = urls[0]
+            if isinstance(first, dict):
+                url_short = first.get("short_url")
+                if isinstance(url_short, str) and url_short.strip():
+                    return url_short.strip()
+                url_long = first.get("long_url")
+                if isinstance(url_long, str) and url_long.strip():
+                    return url_long.strip()
+        return None
+
+    @staticmethod
+    def _load_ml_session_cookies(session_path) -> dict[str, str]:
+        try:
+            raw = json.loads(session_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            logger.warning("Failed to read ML session file %s: %s", session_path, exc)
+            return {}
+
+        cookies_list = raw.get("cookies") if isinstance(raw, dict) else None
+        if not isinstance(cookies_list, list):
+            return {}
+
+        cookies: dict[str, str] = {}
+        for entry in cookies_list:
+            if not isinstance(entry, dict):
+                continue
+            domain = entry.get("domain", "")
+            name = entry.get("name")
+            value = entry.get("value")
+            if not name or value is None:
+                continue
+            if "mercadolivre.com.br" in str(domain):
+                cookies[str(name)] = str(value)
+        return cookies
+
     async def resolve(self, url: str) -> DealData:
         """get_deal_info already sets affiliate_url — skip generate_affiliate_link."""
         return await self.get_deal_info(url)
@@ -158,7 +734,46 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
     async def close(self) -> None:
         pass
 
-    # ── session expiry detection ───────────────────────────────────────
+    # ── session expiry / captcha detection ─────────────────────────────
+
+    async def _is_access_blocked_page(self, page) -> bool:
+        """Detect login, captcha, or ML security challenge pages."""
+        if await self._is_on_login_page(page):
+            return True
+
+        url_lower = page.url.lower()
+        for pattern in ML_BLOCKED_URL_PATTERNS:
+            if pattern in url_lower:
+                return True
+
+        title = await page.title()
+        if self._looks_like_blocked_text(title):
+            return True
+
+        heading = await self._first_text(
+            page,
+            ["h1", "h1.ui-pdp-title", "meta[property='og:title']"],
+        )
+        return self._looks_like_blocked_text(heading)
+
+    async def _raise_if_blocked_page(self, page, attempted_url: str) -> None:
+        if await self._is_on_login_page(page):
+            self._handle_expired_session(attempted_url)
+            raise RuntimeError(
+                "ML session expired — login page detected instead of product"
+            )
+        self._handle_captcha_block(attempted_url)
+        raise RuntimeError(
+            "ML captcha/security block — product page not accessible"
+        )
+
+    def _handle_captcha_block(self, attempted_url: str) -> None:
+        event_bus.state.ml_session_active = False
+        event_bus.log(
+            f"ML captcha/security block — cannot scrape {attempted_url}",
+            level=LogLevel.ERROR,
+            source="mercadolivre",
+        )
 
     async def _is_on_login_page(self, page) -> bool:
         """Detect if the browser landed on an ML login page instead of a product page."""

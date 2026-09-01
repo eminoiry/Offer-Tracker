@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -171,6 +172,60 @@ def login_page():
         title="Login ou Cadastro - Mercado Livre",
         locators=_login_page_locators(),
     )
+
+
+@pytest.fixture(autouse=True)
+def _block_ml_httpx_by_default():
+    """Prevent accidental real HTTP in existing tests when MLB id is present in URLs."""
+    mock_response = MagicMock()
+    mock_response.status_code = 404
+    mock_response.json = MagicMock(return_value={})
+    mock_client = AsyncMock()
+    mock_client.get = AsyncMock(return_value=mock_response)
+    mock_client.post = AsyncMock(return_value=mock_response)
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=None)
+    with patch("adapters.mercadolivre.httpx.AsyncClient", return_value=mock_client):
+        yield
+
+
+@pytest.fixture
+def adapter_with_session(tmp_path):
+    session_file = tmp_path / "ml_session.json"
+    session_file.write_text(
+        json.dumps(
+            {
+                "cookies": [
+                    {"name": "ssid", "value": "token", "domain": ".mercadolivre.com.br"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    settings = Settings(
+        mercadolivre_session_path=session_file,
+        mercadolivre_affiliate_tag="test_tag",
+    )
+    return MercadoLivreAdapter(settings)
+
+
+def _httpx_client_patch(get_response=None, post_response=None):
+    mock_client = AsyncMock()
+    mock_client.get = AsyncMock(return_value=get_response)
+    mock_client.post = AsyncMock(return_value=post_response)
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=None)
+    return patch("adapters.mercadolivre.httpx.AsyncClient", return_value=mock_client)
+
+
+class _GotoTrackingPage(_MockPage):
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.goto_called = False
+
+    async def goto(self, url: str, **kwargs) -> None:
+        self.goto_called = True
+        await super().goto(url, **kwargs)
 
 
 # ===========================================================================
@@ -505,3 +560,399 @@ class TestMlScrapeConcurrency:
             await asyncio.gather(t1, t2)
 
         assert order == ["enter", "exit", "enter", "exit"]
+
+
+# ===========================================================================
+# 8. ML metadata via session HTTP (httpx)
+# ===========================================================================
+
+class TestFetchMetadata:
+    @pytest.mark.asyncio
+    async def test_fetches_metadata_with_session_cookies(self, adapter_with_session):
+        html = (
+            '<meta property="og:title" content="Produto Teste - R$ 99,90" />'
+            '<meta property="og:image" content="https://img.test/x.webp" />'
+        )
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.url = "https://www.mercadolivre.com.br/produto/p/MLB123"
+        mock_response.text = html
+
+        mock_client = AsyncMock()
+        mock_client.get = AsyncMock(return_value=mock_response)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+
+        with patch("adapters.mercadolivre.httpx.AsyncClient", return_value=mock_client):
+            result = await adapter_with_session._fetch_metadata(
+                "https://www.mercadolivre.com.br/produto/p/MLB123"
+            )
+
+        assert result is not None
+        assert result["title"] == "Produto Teste"
+        assert result["price"] == 99.9
+
+    @pytest.mark.asyncio
+    async def test_no_session_file_logs_warning(self, tmp_path):
+        settings = Settings(mercadolivre_session_path=tmp_path / "missing.json")
+        adapter = MercadoLivreAdapter(settings)
+        with patch("adapters.mercadolivre.httpx.AsyncClient") as mock_cls:
+            result = await adapter._fetch_metadata("https://meli.la/abc123")
+            mock_cls.assert_not_called()
+        assert result is None
+
+    @pytest.mark.asyncio
+    async def test_strips_fragment_from_requested_url(self, adapter_with_session):
+        html = '<meta property="og:title" content="Titulo - R$ 10,00" />'
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.url = "https://www.mercadolivre.com.br/produto/p/MLB123"
+        mock_response.text = html
+
+        mock_client = AsyncMock()
+        mock_client.get = AsyncMock(return_value=mock_response)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+
+        with patch("adapters.mercadolivre.httpx.AsyncClient", return_value=mock_client):
+            await adapter_with_session._fetch_metadata(
+                "https://www.mercadolivre.com.br/produto/p/MLB123#tracking"
+            )
+
+        called_url = mock_client.get.await_args[0][0]
+        assert "#" not in called_url
+
+    @pytest.mark.asyncio
+    async def test_does_not_call_rest_items_api(self, adapter_with_session):
+        html = '<meta property="og:title" content="Produto - R$ 50,00" />'
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.url = "https://www.mercadolivre.com.br/produto/p/MLB45731856"
+        mock_response.text = html
+
+        mock_client = AsyncMock()
+        mock_client.get = AsyncMock(return_value=mock_response)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+
+        with patch("adapters.mercadolivre.httpx.AsyncClient", return_value=mock_client):
+            await adapter_with_session._fetch_metadata(
+                "https://www.mercadolivre.com.br/produto/p/MLB45731856"
+            )
+
+        called_url = mock_client.get.await_args[0][0]
+        assert "api.mercadolibre.com" not in called_url
+        assert "mercadolivre.com.br" in called_url
+
+    @pytest.mark.asyncio
+    async def test_no_cookies_logs_warning(self, tmp_path):
+        session_file = tmp_path / "ml_session.json"
+        session_file.write_text(json.dumps({"cookies": []}), encoding="utf-8")
+        settings = Settings(mercadolivre_session_path=session_file)
+        adapter = MercadoLivreAdapter(settings)
+
+        with patch("adapters.mercadolivre.httpx.AsyncClient") as mock_cls:
+            result = await adapter._fetch_metadata(
+                "https://www.mercadolivre.com.br/produto/p/MLB123"
+            )
+            mock_cls.assert_not_called()
+
+        assert result is None
+
+
+# ===========================================================================
+# 9. ML createLink API (httpx)
+# ===========================================================================
+
+class TestCreateAffiliateLinkViaApi:
+    @pytest.mark.asyncio
+    async def test_returns_affiliate_url_with_valid_session(self, adapter_with_session):
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = {
+            "status": 200,
+            "urls": [{"short_url": "https://meli.la/affiliate123", "created": True}],
+        }
+        url = "https://www.mercadolivre.com.br/produto/p/MLB123"
+        with _httpx_client_patch(post_response=mock_response):
+            result = await adapter_with_session._create_affiliate_link_via_api(url)
+        assert result == "https://meli.la/affiliate123"
+
+    @pytest.mark.asyncio
+    async def test_parses_urls_array_response(self, adapter_with_session):
+        data = {
+            "status": 200,
+            "urls": [{"id": "1unfsTh", "short_url": "https://meli.la/1unfsTh"}],
+        }
+        assert adapter_with_session._parse_create_link_response(data) == "https://meli.la/1unfsTh"
+
+    @pytest.mark.asyncio
+    async def test_401_triggers_expired_session_handler(self, adapter_with_session):
+        mock_response = MagicMock()
+        mock_response.status_code = 401
+        url = "https://www.mercadolivre.com.br/produto/p/MLB123"
+        with (
+            _httpx_client_patch(post_response=mock_response),
+            patch.object(
+                adapter_with_session,
+                "_handle_expired_session",
+            ) as mock_handle,
+        ):
+            result = await adapter_with_session._create_affiliate_link_via_api(url)
+        assert result is None
+        mock_handle.assert_called_once_with(url)
+
+    @pytest.mark.asyncio
+    async def test_no_session_file_skips_httpx(self, tmp_path):
+        settings = Settings(mercadolivre_session_path=tmp_path / "missing.json")
+        adapter = MercadoLivreAdapter(settings)
+        with patch("adapters.mercadolivre.httpx.AsyncClient") as mock_cls:
+            result = await adapter._create_affiliate_link_via_api(
+                "https://www.mercadolivre.com.br/produto/p/MLB123"
+            )
+            mock_cls.assert_not_called()
+        assert result is None
+
+
+class TestParseMetadataFromHtml:
+    def test_parses_og_tags_and_title_price(self, adapter):
+        html = (
+            '<meta property="og:title" content="Creatina 250g - R$ 42,9" />'
+            '<meta property="og:image" content="https://img.test/p.webp" />'
+        )
+        meta = adapter._parse_metadata_from_html(html)
+        assert meta is not None
+        assert meta["title"] == "Creatina 250g"
+        assert meta["price"] == 42.9
+        assert meta["image_url"] == "https://img.test/p.webp"
+
+
+class TestGetDealInfoHttpFastPath:
+    @pytest.mark.asyncio
+    async def test_http_metadata_and_create_link_skip_page_goto(self, adapter):
+        mock_ctx = AsyncMock()
+        tracking_page = _GotoTrackingPage(
+            url="https://www.mercadolivre.com.br/escova-secadora/p/MLB44964696",
+            locators=_product_page_locators(),
+        )
+        mock_ctx.__aenter__ = AsyncMock(return_value=(tracking_page, mock_ctx, True))
+        mock_ctx.__aexit__ = AsyncMock(return_value=False)
+
+        http_metadata = {
+            "title": "Produto via HTTP",
+            "price": 50.0,
+            "original_price": None,
+            "image_url": "https://img.test/http.webp",
+            "available": True,
+        }
+
+        with (
+            patch.object(
+                adapter,
+                "_fetch_metadata",
+                new_callable=AsyncMock,
+                return_value=http_metadata,
+            ),
+            patch.object(
+                adapter,
+                "_create_affiliate_link_via_api",
+                new_callable=AsyncMock,
+                return_value="https://meli.la/fastpath",
+            ),
+            patch("adapters.mercadolivre.ml_browser_page", return_value=mock_ctx),
+        ):
+            deal = await adapter.get_deal_info(
+                "https://www.mercadolivre.com.br/escova-secadora/p/MLB44964696"
+            )
+
+        mock_ctx.__aenter__.assert_not_called()
+        assert deal.title == "Produto via HTTP"
+        assert deal.affiliate_url == "https://meli.la/fastpath"
+        assert deal.source_type == SourceType.SCRAPER
+
+    @pytest.mark.asyncio
+    async def test_http_metadata_with_meli_la_fallback_calls_page_goto(self, adapter):
+        mock_ctx = AsyncMock()
+        tracking_page = _GotoTrackingPage(
+            url="https://www.mercadolivre.com.br/escova-secadora/p/MLB44964696",
+            locators=_product_page_locators(),
+        )
+        mock_ctx.__aenter__ = AsyncMock(return_value=(tracking_page, mock_ctx, True))
+        mock_ctx.__aexit__ = AsyncMock(return_value=False)
+
+        http_metadata = {
+            "title": "Produto via HTTP",
+            "price": 50.0,
+            "original_price": None,
+            "image_url": "https://img.test/http.webp",
+            "available": True,
+        }
+
+        with (
+            patch.object(
+                adapter,
+                "_fetch_metadata",
+                new_callable=AsyncMock,
+                return_value=http_metadata,
+            ),
+            patch.object(
+                adapter,
+                "_create_affiliate_link_via_api",
+                new_callable=AsyncMock,
+                return_value=None,
+            ),
+            patch.object(
+                adapter,
+                "_extract_meli_la_via_api",
+                new_callable=AsyncMock,
+                return_value="https://meli.la/playwright",
+            ),
+            patch("adapters.mercadolivre.ml_browser_page", return_value=mock_ctx),
+        ):
+            deal = await adapter.get_deal_info(
+                "https://www.mercadolivre.com.br/escova-secadora/p/MLB44964696"
+            )
+
+        assert tracking_page.goto_called is True
+        assert deal.affiliate_url == "https://meli.la/playwright"
+        assert deal.source_type == SourceType.SCRAPER
+
+
+# ===========================================================================
+# 11. Captcha / security page detection
+# ===========================================================================
+
+class TestBlockedPageDetection:
+    @pytest.mark.asyncio
+    async def test_detects_security_title(self, adapter):
+        page = _MockPage(
+            url="https://www.mercadolivre.com.br/account-verification",
+            title="Mercado Libre",
+            locators={
+                "h1": _MockLocator(text="Por segurança, complete esta etapa"),
+            },
+        )
+        assert await adapter._is_access_blocked_page(page) is True
+
+    @pytest.mark.asyncio
+    async def test_detects_captcha_url(self, adapter):
+        page = _MockPage(
+            url="https://www.mercadolivre.com.br/captcha/wall/logged?go_url=...",
+            title="Mercado Livre",
+            locators={"h1": _MockLocator(count=0)},
+        )
+        assert await adapter._is_access_blocked_page(page) is True
+
+    @pytest.mark.asyncio
+    async def test_security_page_raises_on_scrape(self, adapter):
+        security_page = _MockPage(
+            url="https://www.mercadolivre.com.br/captcha/wall/logged",
+            title="Por segurança, complete esta etapa",
+            locators={
+                "h1": _MockLocator(text="Por segurança, complete esta etapa"),
+                "h1.ui-pdp-title": _MockLocator(count=0),
+            },
+        )
+        mock_ctx = AsyncMock()
+        mock_ctx.__aenter__ = AsyncMock(return_value=(security_page, mock_ctx, True))
+        mock_ctx.__aexit__ = AsyncMock(return_value=False)
+
+        with patch("adapters.mercadolivre.ml_browser_page", return_value=mock_ctx):
+            with pytest.raises(RuntimeError, match="captcha/security block"):
+                await adapter.get_deal_info(
+                    "https://www.mercadolivre.com.br/produto/p/MLB123"
+                )
+
+
+# ===========================================================================
+# 12. Canonical product URL via HTTP (Task 11-1)
+# ===========================================================================
+
+class TestExtractProductUrlFromHtml:
+    def test_extracts_from_affiliate_redirect_fixture(self, adapter):
+        html = (FIXTURES_DIR / "ml_affiliate_redirect.html").read_text(encoding="utf-8")
+        result = adapter._extract_product_url_from_html(
+            html,
+            "https://www.mercadolivre.com.br/social/dozeroaolar_",
+        )
+        assert result == "https://www.mercadolivre.com.br/produto-exemplo/p/MLB12345678"
+
+    def test_extracts_p_mlb_link_fallback(self, adapter):
+        html = '<a href="/creatina-monohidratada/p/MLB999">Ver produto</a>'
+        result = adapter._extract_product_url_from_html(
+            html, "https://www.mercadolivre.com.br/social/perfil_"
+        )
+        assert result == "https://www.mercadolivre.com.br/creatina-monohidratada/p/MLB999"
+
+
+class TestResolveCanonicalProductUrlViaHttp:
+    @pytest.mark.asyncio
+    async def test_returns_immediately_for_product_url(self, adapter_with_session):
+        url = "https://www.mercadolivre.com.br/creatina/p/MLB19603205"
+        with patch("adapters.mercadolivre.httpx.AsyncClient") as mock_cls:
+            result = await adapter_with_session._resolve_canonical_product_url_via_http(url)
+            mock_cls.assert_not_called()
+        assert result == url
+
+    @pytest.mark.asyncio
+    async def test_resolves_social_page_via_html(self, adapter_with_session):
+        social_url = "https://www.mercadolivre.com.br/social/dozeroaolar_"
+        html = (FIXTURES_DIR / "ml_affiliate_redirect.html").read_text(encoding="utf-8")
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.url = social_url
+        mock_response.text = html
+
+        with _httpx_client_patch(get_response=mock_response):
+            result = await adapter_with_session._resolve_canonical_product_url_via_http(
+                social_url
+            )
+
+        assert result == "https://www.mercadolivre.com.br/produto-exemplo/p/MLB12345678"
+
+
+class TestGetDealInfoSocialFastPath:
+    @pytest.mark.asyncio
+    async def test_social_url_fast_path_skips_browser(self, adapter):
+        social_url = "https://www.mercadolivre.com.br/social/dozeroaolar_"
+        canonical = "https://www.mercadolivre.com.br/produto-exemplo/p/MLB12345678"
+        api_metadata = {
+            "title": "Produto Social",
+            "price": 42.0,
+            "original_price": None,
+            "image_url": "https://img.test/s.webp",
+            "available": True,
+        }
+
+        mock_ctx = AsyncMock()
+
+        with (
+            patch.object(
+                adapter,
+                "_resolve_canonical_product_url_via_http",
+                new_callable=AsyncMock,
+                return_value=canonical,
+            ),
+            patch.object(
+                adapter,
+                "_fetch_metadata",
+                new_callable=AsyncMock,
+                return_value=api_metadata,
+            ) as mock_fetch,
+            patch.object(
+                adapter,
+                "_create_affiliate_link_via_api",
+                new_callable=AsyncMock,
+                return_value="https://meli.la/socialfast",
+            ) as mock_create,
+            patch("adapters.mercadolivre.ml_browser_page", return_value=mock_ctx),
+        ):
+            deal = await adapter.get_deal_info(social_url)
+
+        mock_fetch.assert_called_once_with(canonical)
+        mock_create.assert_called_once_with(canonical)
+        mock_ctx.__aenter__.assert_not_called()
+        assert deal.title == "Produto Social"
+        assert deal.affiliate_url == "https://meli.la/socialfast"
+        assert deal.source_url == social_url
+        assert deal.source_type == SourceType.SCRAPER

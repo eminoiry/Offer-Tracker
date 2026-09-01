@@ -137,3 +137,29 @@ com o mesmo `SYNC_API_TOKEN`; página admin `/site-offers` no WebUI lista o KV e
 selecionadas (grade e/ou LP). `core/site_kv.py` encapsula o HTTP. Remover da grade também
 limpa `published_to_site` no SQLite quando a linha existe. **Remover todas** em `/review` apaga
 só pendentes no SQLite (não KV), complemento da 10-4-1.
+
+## ML metadados e afiliado via httpx — Task 11
+
+**Contexto:** o adapter ML abria Playwright para tudo (DOM + clique em Compartilhar). O ML
+passou a exibir captcha com frequência, bloqueando scraping.
+
+**Decisão:** atalhos httpx na frente do Playwright:
+
+1. **Metadados** — session HTTP (GET página do produto com cookies de `ml_session.json` +
+   parse og/meta). REST `api.mercadolibre.com/items/{id}` **removida** na Task 11-2 (403
+   PolicyAgent permanente sem OAuth).
+2. **Afiliado** — POST `createLink` com cookies do `storage_state` Playwright.
+
+Playwright permanece como fallback: DOM quando session HTTP falha; `_extract_meli_la_via_api`
+quando createLink falha. Fast path evita `page.goto()` quando session HTTP + createLink
+retornam dados.
+
+**Limitação observada (31/08/2026):** `api.mercadolibre.com` retorna 403 PolicyAgent sem Bearer OAuth.
+createLink responde com `urls[0].short_url` (não só `links[0]`). Ver `ML_403.md`.
+
+**Task 11-1 (31/08/2026):** `createLink` exige URL de **produto** (`/p/MLB...`), não URL
+`/social/` ou landing de afiliado. Resolução via `_resolve_canonical_product_url_via_http`
+(GET landing com cookies + parse HTML "Ir para produto" / `href*="/p/MLB"`). Fast path
+meli.la de terceiros sem Playwright quando canonical + session HTTP + createLink ok.
+
+**Motivo:** reduz carga de browser e captcha antes do scheduler (Task 12) em volume.
