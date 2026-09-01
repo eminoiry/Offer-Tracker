@@ -21,6 +21,12 @@ este arquivo no mesmo commit.
 | `source_url` | TEXT | não | Adicionado na Task 7.2 — URL original do produto, antes da resolução de afiliado. |
 | `source` | TEXT | sim | `"bot"` ou `"scheduler"` — de onde a oferta veio, não confundir com `source_url`. |
 | `created_at` | DATETIME | sim | Gravado como `isoformat()`. |
+| `published_to_site` | BOOLEAN (INTEGER) | sim | Default `False`. `True` quando a oferta está na **grade** (`offers:recent` no KV), após aprovação admin ou scheduler. **Não** indica se a LP individual existe — LP é sincronizada ao persistir (Task 10-4-2). **Não** enviar no payload público do site. |
+| `published_at` | DATETIME | não | Preenchido ao listar na grade; `NULL` enquanto pendente de revisão na home. |
+
+Campos `published_to_site` e `published_at` são **internos ao backend/SQLite** — o endpoint
+`POST /api/offers` e o KV público não incluem esses campos (o gate de publicação roda só no
+Python antes do POST).
 
 ## Payload esperado pelo endpoint `POST /api/offers` (site, Cloudflare)
 
@@ -36,9 +42,49 @@ este arquivo no mesmo commit.
   "affiliate_url": "string",
   "source_url": "string ou null",
   "source": "bot | scheduler",
-  "created_at": "ISO 8601"
+  "created_at": "ISO 8601",
+  "list_on_homepage": false
 }
 ```
+
+Campo opcional `list_on_homepage` (boolean): controla se o POST também atualiza a grade
+`offers:recent`. Default implícito `false`. A LP individual (`offer:<slug>`) é **sempre**
+gravada. O campo **não** é persistido no KV — só instrui o Worker na requisição.
+Scheduler e `publish_offer_to_site` enviam `true`; sync imediato após persistir envia
+`false` (Task 10-4-2).
+
+### GET `/api/offers` (Task 10-4-3)
+
+Bearer `SYNC_API_TOKEN`. Lista ofertas unificadas do KV:
+
+```json
+{
+  "offers": [
+    {
+      "slug": "string",
+      "title": "string",
+      "price": 99.9,
+      "marketplace": "string",
+      "created_at": "ISO 8601",
+      "on_homepage": true,
+      "has_lp": true
+    }
+  ]
+}
+```
+
+### POST `/api/offers/remove` (Task 10-4-3)
+
+```json
+{
+  "slugs": ["slug-a", "slug-b"],
+  "remove_from_homepage": true,
+  "remove_lp": false
+}
+```
+
+Resposta: `{ "ok": true, "removed": { "homepage": [...], "lp": [...] } }`. Pelo menos um
+de `remove_from_homepage` ou `remove_lp` deve ser `true`.
 
 ## O que o KV guarda
 

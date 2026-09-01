@@ -7,7 +7,7 @@ from adapters.url_resolver import clean_affiliate_params, resolve_redirect
 from core.db import get_offer_by_id, insert_offer
 from core.models import DealData
 from core.monitor import LogLevel, event_bus
-from core.site_sync import sync_offer_to_site
+from core.site_sync import sync_offer_lp_to_site
 
 
 class AffiliateRouter:
@@ -20,7 +20,7 @@ class AffiliateRouter:
                 return adapter
         return None
 
-    async def resolve(self, url: str) -> DealData:
+    async def resolve(self, url: str, source: str = "bot") -> DealData:
         # Step 1: Follow redirects (short URLs, Google share, etc.)
         resolved_url = await resolve_redirect(url)
 
@@ -40,7 +40,7 @@ class AffiliateRouter:
         deal = await adapter.resolve(clean_url)
 
         # Step 4: Persist offer (best-effort, don't break the flow)
-        row_id = insert_offer(deal)
+        row_id = insert_offer(deal, source=source)
         if row_id is not None:
             event_bus.log(
                 f"Offer persisted: {deal.title[:50]} (id={row_id})",
@@ -49,10 +49,18 @@ class AffiliateRouter:
             offer_row = get_offer_by_id(row_id)
             if offer_row is not None:
                 deal.slug = offer_row["slug"]
-                deal.site_synced = await sync_offer_to_site(offer_row)
+                deal.published_to_site = offer_row["published_to_site"]
+                lp_synced = await sync_offer_lp_to_site(offer_row)
+                deal.site_synced = lp_synced
+                if not lp_synced:
+                    event_bus.log(
+                        f"LP sync failed for slug={offer_row['slug']} (offer persisted locally)",
+                        level=LogLevel.WARNING,
+                        source="router",
+                    )
             else:
                 event_bus.log(
-                    f"Failed to load offer row for site sync (id={row_id})",
+                    f"Failed to load offer row after persist (id={row_id})",
                     level=LogLevel.WARNING,
                     source="router",
                 )

@@ -13,7 +13,15 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from config import Settings, get_settings
+from core.db import (
+    delete_all_pending_offers,
+    delete_offer,
+    get_offers_pending_review,
+    mark_offer_unpublished_by_slug,
+)
 from core.monitor import LogLevel, event_bus
+from core.site_publish import publish_offer_to_site
+from core.site_kv import fetch_site_offers, remove_site_offers
 from notifications import send_admin_notification
 from web.auth import (
     SESSION_COOKIE,
@@ -287,6 +295,264 @@ async def dashboard(
     )
 
 
+@router.get("/review", response_class=HTMLResponse)
+async def review_page(
+    request: Request,
+    session: Annotated[str | None, Cookie()] = None,
+):
+    if not _get_current_user(request, session):
+        return RedirectResponse(url="/login", status_code=303)
+    if _must_change_password(request, session):
+        return RedirectResponse(url="/change-password", status_code=303)
+    admin_check = _require_admin(request, session)
+    if admin_check is not None:
+        return admin_check
+
+    settings = get_settings()
+    return templates.TemplateResponse(
+        request=request,
+        name="review.html",
+        context=_review_page_context(settings),
+    )
+
+
+@router.get("/partials/review", response_class=HTMLResponse)
+async def partial_review(
+    request: Request,
+    session: Annotated[str | None, Cookie()] = None,
+):
+    if not _get_current_user(request, session):
+        return templates.TemplateResponse(
+            request=request, name="login.html", context={"error": None}
+        )
+    if _must_change_password(request, session):
+        return RedirectResponse(url="/change-password", status_code=303)
+    admin_check = _require_admin(request, session)
+    if admin_check is not None:
+        return admin_check
+
+    settings = get_settings()
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/review_list.html",
+        context=_review_page_context(settings),
+    )
+
+
+@router.post("/api/offers/{offer_id}/publish")
+async def api_publish_offer(
+    offer_id: int,
+    request: Request,
+    session: Annotated[str | None, Cookie()] = None,
+) -> JSONResponse:
+    admin_check = _require_admin(request, session)
+    if admin_check is not None:
+        return admin_check
+
+    from core.db import get_offer_by_id
+
+    row_before = get_offer_by_id(offer_id)
+    if row_before is None:
+        event_bus.log(
+            f"Publish failed: offer id={offer_id} not found",
+            level=LogLevel.WARNING,
+            source="webui",
+        )
+        return JSONResponse(
+            {"ok": False, "published": False, "error": "offer not found"},
+            status_code=404,
+        )
+
+    published = await publish_offer_to_site(offer_id)
+    row = get_offer_by_id(offer_id)
+    slug = row["slug"] if row else row_before["slug"]
+
+    if not published:
+        event_bus.log(
+            f"WebUI publish failed for id={offer_id} slug={slug}",
+            level=LogLevel.WARNING,
+            source="webui",
+        )
+        return JSONResponse(
+            {
+                "ok": False,
+                "published": False,
+                "slug": slug,
+                "error": "failed to sync offer to site",
+            },
+            status_code=500,
+        )
+
+    event_bus.log(
+        f"WebUI published offer id={offer_id} slug={slug}",
+        level=LogLevel.SUCCESS,
+        source="webui",
+    )
+    return JSONResponse({"ok": True, "published": True, "slug": slug})
+
+
+@router.post("/api/offers/{offer_id}/delete")
+async def api_delete_offer(
+    offer_id: int,
+    request: Request,
+    session: Annotated[str | None, Cookie()] = None,
+) -> JSONResponse:
+    admin_check = _require_admin(request, session)
+    if admin_check is not None:
+        return admin_check
+
+    from core.db import get_offer_by_id
+
+    row = get_offer_by_id(offer_id)
+    if row is None:
+        event_bus.log(
+            f"Delete failed: offer id={offer_id} not found",
+            level=LogLevel.WARNING,
+            source="webui",
+        )
+        return JSONResponse(
+            {"ok": False, "deleted": False, "error": "offer not found"},
+            status_code=404,
+        )
+
+    slug = row["slug"]
+    if not delete_offer(offer_id):
+        event_bus.log(
+            f"WebUI delete failed for id={offer_id} slug={slug}",
+            level=LogLevel.WARNING,
+            source="webui",
+        )
+        return JSONResponse(
+            {"ok": False, "deleted": False, "slug": slug, "error": "delete failed"},
+            status_code=500,
+        )
+
+    event_bus.log(
+        f"WebUI deleted offer id={offer_id} slug={slug}",
+        level=LogLevel.SUCCESS,
+        source="webui",
+    )
+    return JSONResponse({"ok": True, "deleted": True, "slug": slug})
+
+
+@router.post("/api/offers/delete-all-pending")
+async def api_delete_all_pending(
+    request: Request,
+    session: Annotated[str | None, Cookie()] = None,
+) -> JSONResponse:
+    admin_check = _require_admin(request, session)
+    if admin_check is not None:
+        return admin_check
+
+    result = delete_all_pending_offers()
+    deleted_count = result["deleted_count"]
+    slugs = result["slugs"]
+
+    event_bus.log(
+        f"WebUI deleted all pending offers: count={deleted_count}",
+        level=LogLevel.SUCCESS,
+        source="webui",
+    )
+    return JSONResponse({"ok": True, "deleted_count": deleted_count, "slugs": slugs})
+
+
+@router.get("/site-offers", response_class=HTMLResponse)
+async def site_offers_page(
+    request: Request,
+    session: Annotated[str | None, Cookie()] = None,
+):
+    if not _get_current_user(request, session):
+        return RedirectResponse(url="/login", status_code=303)
+    if _must_change_password(request, session):
+        return RedirectResponse(url="/change-password", status_code=303)
+    admin_check = _require_admin(request, session)
+    if admin_check is not None:
+        return admin_check
+
+    settings = get_settings()
+    return templates.TemplateResponse(
+        request=request,
+        name="site_offers.html",
+        context=await _site_offers_page_context(settings),
+    )
+
+
+@router.get("/partials/site-offers", response_class=HTMLResponse)
+async def partial_site_offers(
+    request: Request,
+    session: Annotated[str | None, Cookie()] = None,
+):
+    if not _get_current_user(request, session):
+        return templates.TemplateResponse(
+            request=request, name="login.html", context={"error": None}
+        )
+    if _must_change_password(request, session):
+        return RedirectResponse(url="/change-password", status_code=303)
+    admin_check = _require_admin(request, session)
+    if admin_check is not None:
+        return admin_check
+
+    settings = get_settings()
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/site_offers_list.html",
+        context=await _site_offers_page_context(settings),
+    )
+
+
+@router.post("/api/site-offers/remove")
+async def api_site_offers_remove(
+    request: Request,
+    session: Annotated[str | None, Cookie()] = None,
+    slugs: Annotated[list[str], Form()] = [],
+    remove_from_homepage: bool = Form(False),
+    remove_lp: bool = Form(False),
+) -> JSONResponse:
+    admin_check = _require_admin(request, session)
+    if admin_check is not None:
+        return admin_check
+
+    normalized_slugs = [s.strip() for s in slugs if s and s.strip()]
+    if not normalized_slugs:
+        return JSONResponse(
+            {"ok": False, "error": "no slugs selected"},
+            status_code=400,
+        )
+    if not remove_from_homepage and not remove_lp:
+        return JSONResponse(
+            {"ok": False, "error": "select at least one removal action"},
+            status_code=400,
+        )
+
+    result = await remove_site_offers(
+        normalized_slugs,
+        remove_from_homepage=remove_from_homepage,
+        remove_lp=remove_lp,
+    )
+    if result is None:
+        event_bus.log(
+            "WebUI site KV remove failed (HTTP or config)",
+            level=LogLevel.WARNING,
+            source="webui",
+        )
+        return JSONResponse(
+            {"ok": False, "error": "failed to remove from site KV"},
+            status_code=500,
+        )
+
+    if remove_from_homepage:
+        for slug in normalized_slugs:
+            mark_offer_unpublished_by_slug(slug)
+
+    removed = result.get("removed", {})
+    event_bus.log(
+        f"WebUI site KV remove: homepage={removed.get('homepage', [])} lp={removed.get('lp', [])}",
+        level=LogLevel.SUCCESS,
+        source="webui",
+    )
+    return JSONResponse({"ok": True, "removed": removed})
+
+
 @router.get("/api/status")
 async def api_status(
     request: Request,
@@ -430,6 +696,37 @@ async def api_shutdown(
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
 
+def _review_page_context(settings: Settings) -> dict:
+    offers = get_offers_pending_review()
+    safe = _safe_settings(settings)
+    return {
+        "offers": offers,
+        "pending_count": len(offers),
+        "settings": safe,
+        "site_base_url": safe["site_base_url"],
+    }
+
+
+async def _site_offers_page_context(settings: Settings) -> dict:
+    safe = _safe_settings(settings)
+    offers = await fetch_site_offers()
+    kv_error = None
+    if offers is None:
+        kv_error = (
+            "Não foi possível consultar o KV do site. "
+            "Verifique SITE_SYNC_URL e SITE_SYNC_TOKEN no .env "
+            "(e deploy do site com GET /api/offers)."
+        )
+        offers = []
+    return {
+        "offers": offers,
+        "offer_count": len(offers),
+        "kv_error": kv_error,
+        "settings": safe,
+        "site_base_url": safe["site_base_url"],
+    }
+
+
 def _safe_settings(settings: Settings) -> dict:
     """Expose config keys for the dashboard (never secrets)."""
     ml_affiliate = bool(
@@ -443,6 +740,8 @@ def _safe_settings(settings: Settings) -> dict:
     except (ImportError, ValueError):
         playwright_available = False
 
+    pending_offers = get_offers_pending_review(limit=200)
+
     return {
         "telegram_configured": bool(settings.telegram_bot_token.get_secret_value()),
         "shopee_configured": bool(
@@ -453,4 +752,6 @@ def _safe_settings(settings: Settings) -> dict:
         "mercadolivre_session_active": bool(settings.mercadolivre_session_path.exists()),
         "proxy_count": len(settings.proxy_list),
         "deals_channel": settings.telegram_deals_channel_id or "\u2014",
+        "site_base_url": (settings.site_base_url or "").strip().rstrip("/"),
+        "pending_review_count": len(pending_offers),
     }

@@ -34,8 +34,12 @@ def _build_payload(offer: dict) -> dict:
     return payload
 
 
-async def sync_offer_to_site(offer: dict) -> bool:
-    """POST offer payload to Cloudflare Pages. Best-effort; never raises to caller."""
+async def sync_offer_to_site(offer: dict, *, list_on_homepage: bool = False) -> bool:
+    """POST offer payload to Cloudflare Pages. Best-effort; never raises to caller.
+
+    Always writes the individual LP (offer:slug). Updates offers:recent only when
+    list_on_homepage is True.
+    """
     settings = get_settings()
     url = (settings.site_sync_url or "").strip()
     token = settings.site_sync_token.get_secret_value().strip()
@@ -49,6 +53,7 @@ async def sync_offer_to_site(offer: dict) -> bool:
         return False
 
     payload = _build_payload(offer)
+    payload["list_on_homepage"] = list_on_homepage
 
     try:
         async with httpx.AsyncClient(timeout=SYNC_TIMEOUT_SECONDS) as client:
@@ -82,15 +87,16 @@ async def sync_offer_to_site(offer: dict) -> bool:
         return False
 
     if response.status_code == 200:
+        where = "LP + grade" if list_on_homepage else "LP only"
         event_bus.log(
-            f"Offer synced to site: {payload['slug']}",
+            f"Offer synced to site ({where}): {payload['slug']}",
             source="site_sync",
         )
         return True
 
-    event_bus.log(
-        f"Site sync failed for slug={payload['slug']}: HTTP {response.status_code}",
-        level=LogLevel.WARNING,
-        source="site_sync",
-    )
     return False
+
+
+async def sync_offer_lp_to_site(offer: dict) -> bool:
+    """Sync individual LP to KV without listing on the homepage grid."""
+    return await sync_offer_to_site(offer, list_on_homepage=False)

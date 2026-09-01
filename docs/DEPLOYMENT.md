@@ -100,11 +100,13 @@ task têm schema legado (`affiliate_link`, `price` como texto, colunas faltando)
 Logo após `init_db()`, `check_schema_compatibility()` em `core/db.py` inspeciona o schema:
 
 1. **Schema atual** — log INFO no EventBus; nada mais.
-2. **Schema legado com menos de 20 linhas** — tratado como dado de teste/desenvolvimento:
+2. **Schema legado pré-Task 7.2 com menos de 20 linhas** — tratado como dado de teste/desenvolvimento:
    - Backup automático: `data/offers.db.bak-<timestamp>`
    - Drop da tabela `offers` + recriação com schema novo
    - Log WARNING no EventBus e no processo
-3. **Schema legado com 20 ou mais linhas** — tratado como dado potencialmente real:
+3. **Colunas `published_to_site` / `published_at` faltando (Task 10-1)** — migração
+   automática via `ALTER TABLE` **sempre** (preserva todas as linhas; backup antes).
+4. **Schema legado pré-7.2 com 20 ou mais linhas** — tratado como dado potencialmente real:
    - Backup automático (mesmo padrão de nome)
    - Log ERROR no EventBus
    - Tentativa de notificação Telegram aos admins (se o bot já estiver inicializado;

@@ -14,13 +14,20 @@ from core.db import (
     _engine,
     _get_engine,
     _get_session_factory,
+    _is_missing_publish_columns,
     _slugify,
     _unique_slug,
     check_schema_compatibility,
+    get_offer_by_id,
     get_offer_by_slug,
+    get_offers_pending_review,
     get_recent_offers,
     insert_offer,
     init_db,
+    mark_offer_published,
+    delete_offer,
+    delete_all_pending_offers,
+    mark_offer_unpublished_by_slug,
 )
 from core.models import DealData, SourceType
 
@@ -155,6 +162,8 @@ class TestInsertOffer:
         assert offer["source_url"] == "https://shopee.com.br/product/456"
         assert offer["source"] == "bot"
         assert offer["created_at"] is not None
+        assert offer["published_to_site"] is False
+        assert offer["published_at"] is None
 
     def test_insert_with_scheduler_source(self):
         deal = _make_deal()
@@ -215,6 +224,120 @@ class TestGetOfferBySlug:
     def test_nonexistent_slug(self):
         offer = get_offer_by_slug("nao-existe-abc123")
         assert offer is None
+
+
+class TestPublishGate:
+    def test_new_offer_not_published(self):
+        row_id = insert_offer(_make_deal("Pendente"))
+        offer = get_offer_by_id(row_id)
+        assert offer is not None
+        assert offer["published_to_site"] is False
+        assert offer["published_at"] is None
+
+    def test_mark_offer_published(self):
+        row_id = insert_offer(_make_deal("Publicar"))
+        assert mark_offer_published(row_id) is True
+        offer = get_offer_by_id(row_id)
+        assert offer is not None
+        assert offer["published_to_site"] is True
+        assert offer["published_at"] is not None
+
+    def test_mark_offer_published_unknown_id(self):
+        assert mark_offer_published(99999) is False
+
+    def test_delete_offer(self):
+        row_id = insert_offer(_make_deal("Remover"))
+        assert delete_offer(row_id) is True
+        assert get_offer_by_id(row_id) is None
+
+    def test_delete_offer_unknown_id(self):
+        assert delete_offer(99999) is False
+
+    def test_delete_all_pending_offers(self):
+        id_a = insert_offer(_make_deal("Pendente A"))
+        id_b = insert_offer(_make_deal("Pendente B"))
+        id_pub = insert_offer(_make_deal("Publicado"))
+        mark_offer_published(id_pub)
+
+        result = delete_all_pending_offers()
+        assert result["deleted_count"] == 2
+        assert len(result["slugs"]) == 2
+        assert get_offer_by_id(id_a) is None
+        assert get_offer_by_id(id_b) is None
+        assert get_offer_by_id(id_pub) is not None
+
+    def test_mark_offer_unpublished_by_slug(self):
+        row_id = insert_offer(_make_deal("Unpublish Grade"))
+        mark_offer_published(row_id)
+        row = get_offer_by_id(row_id)
+        assert row is not None
+        assert row["published_to_site"] is True
+
+        assert mark_offer_unpublished_by_slug(row["slug"]) is True
+        row = get_offer_by_id(row_id)
+        assert row is not None
+        assert row["published_to_site"] is False
+        assert row["published_at"] is None
+
+    def test_mark_offer_unpublished_unknown_slug(self):
+        assert mark_offer_unpublished_by_slug("slug-inexistente") is False
+
+    def test_pending_review_lists_only_unpublished(self):
+        id_pending = insert_offer(_make_deal("Ainda Pendente"))
+        id_published = insert_offer(_make_deal("Ja Publicado"))
+        mark_offer_published(id_published)
+
+        pending = get_offers_pending_review()
+        pending_ids = {o["id"] for o in pending}
+        assert id_pending in pending_ids
+        assert id_published not in pending_ids
+
+    def test_get_recent_includes_published_flags(self):
+        row_id = insert_offer(_make_deal("Flags"))
+        offers = get_recent_offers()
+        row = next(o for o in offers if o["id"] == row_id)
+        assert row["published_to_site"] is False
+        assert row["published_at"] is None
+
+
+def _create_post72_without_publish_columns(db_path: Path) -> None:
+    conn = __import__("sqlite3").connect(db_path)
+    conn.execute(
+        """
+        CREATE TABLE offers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            slug TEXT NOT NULL UNIQUE,
+            marketplace TEXT NOT NULL,
+            title TEXT NOT NULL,
+            price REAL NOT NULL,
+            original_price REAL,
+            discount_percent REAL,
+            image_url TEXT,
+            affiliate_url TEXT,
+            source_url TEXT,
+            source TEXT NOT NULL,
+            created_at TEXT
+        )
+        """
+    )
+    conn.commit()
+    conn.close()
+
+
+def _insert_post72_offer_row(db_path: Path, slug: str) -> None:
+    conn = __import__("sqlite3").connect(db_path)
+    conn.execute(
+        """
+        INSERT INTO offers (
+            slug, marketplace, title, price, affiliate_url, source_url, source, created_at
+        )
+        VALUES (?, 'shopee', 'Offer Pre Publish', 10.0,
+                'https://s.shopee.com.br/abc', 'https://shopee.com.br/p', 'bot', '2024-06-01')
+        """,
+        (slug,),
+    )
+    conn.commit()
+    conn.close()
 
 
 def _create_legacy_offers_table(db_path: Path) -> None:
@@ -318,6 +441,22 @@ class TestSchemaCompatibility:
         assert db_mod._is_legacy_offers_schema(columns)
         db_mod.dispose_db()
 
+    def test_is_legacy_detects_missing_publish_columns(self, tmp_path):
+        import core.db as db_mod
+
+        db_mod.dispose_db()
+        db_path = tmp_path / "no_publish_cols.db"
+        db_mod.DB_PATH = db_path
+        db_mod._engine = None
+        db_mod._SessionLocal = None
+        _create_post72_without_publish_columns(db_path)
+
+        engine = db_mod._get_engine()
+        columns = db_mod._get_offers_column_types(engine)
+        assert db_mod._is_missing_publish_columns(columns)
+        assert db_mod._is_legacy_offers_schema(columns)
+        db_mod.dispose_db()
+
     def test_current_schema_passes_check(self):
         check_schema_compatibility()
 
@@ -344,3 +483,47 @@ class TestSchemaCompatibility:
 
         assert "affiliate_link" in _offers_column_names(legacy_db_path)
         assert list(legacy_db_path.parent.glob("offers.db.bak-*"))
+
+    def test_auto_migrates_missing_publish_columns(self, tmp_path):
+        import core.db as db_mod
+
+        db_mod.dispose_db()
+        db_path = tmp_path / "migrate_publish.db"
+        db_mod.DB_PATH = db_path
+        db_mod._engine = None
+        db_mod._SessionLocal = None
+        _create_post72_without_publish_columns(db_path)
+        _insert_post72_offer_row(db_path, "pre-publish-offer")
+
+        check_schema_compatibility()
+
+        cols = _offers_column_names(db_path)
+        assert "published_to_site" in cols
+        assert "published_at" in cols
+        assert db_mod._count_offers_rows(db_mod._get_engine()) == 1
+
+        offer = get_offer_by_slug("pre-publish-offer")
+        assert offer is not None
+        assert offer["published_to_site"] is False
+        assert offer["published_at"] is None
+        db_mod.dispose_db()
+
+    def test_auto_migrates_many_rows_missing_publish_columns(self, tmp_path):
+        import core.db as db_mod
+
+        db_mod.dispose_db()
+        db_path = tmp_path / "many_no_publish.db"
+        db_mod.DB_PATH = db_path
+        db_mod._engine = None
+        db_mod._SessionLocal = None
+        _create_post72_without_publish_columns(db_path)
+        for i in range(25):
+            _insert_post72_offer_row(db_path, f"offer-{i}")
+
+        check_schema_compatibility()
+
+        cols = _offers_column_names(db_path)
+        assert "published_to_site" in cols
+        assert "published_at" in cols
+        assert db_mod._count_offers_rows(db_mod._get_engine()) == 25
+        db_mod.dispose_db()

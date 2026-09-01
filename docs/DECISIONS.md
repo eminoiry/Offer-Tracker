@@ -92,3 +92,48 @@ após incidente de segurança.
 
 **Trade-off aceito:** inconveniência de re-login após cada restart vs. segurança e
 consistência da chave de sessão com o estado atual do processo.
+
+## Gate de privacidade e publicação (Tasks 10-1–10-5)
+
+**Resumo end-to-end:**
+
+| Origem | LP `/oferta/slug` | Grade `/` |
+|--------|-------------------|-----------|
+| Usuário (bot) | Imediato (10-4-2) | Admin `/review` (10-4) |
+| Admin `/post` | Imediato | Admin `/review` |
+| Scheduler (Task 12) | Automático | Automático (`publish_offer_to_site`) |
+
+Usuários não postam no canal (10-3). `published_to_site` = listada na grade, não “existe LP”.
+Detalhes: entradas **LP vs grade** (10-4-2) e **gestão KV WebUI** (10-4-3) abaixo. Índice
+completo: `docs/tasks/done/task_10-adendos.md`.
+
+## Dois níveis de visibilidade no site (LP vs grade) — Task 10-4-2
+
+**Contexto:** o gate de privacidade (Tasks 10-1–10-4) bloqueava **toda** sincronização ao
+KV até o admin clicar Publicar. O bot já devolvia `{SITE_BASE_URL}/oferta/{slug}`, mas a LP
+retornava 404 porque `offer:{slug}` não existia no KV.
+
+**Decisão:** separar visibilidade em dois níveis:
+
+1. **LP individual** (`offer:{slug}`) — sincronizada imediatamente após `insert_offer` no
+   `resolve()`, via `sync_offer_lp_to_site()` com `list_on_homepage=false`. O link direto
+   funciona; produto sensível não aparece na home.
+2. **Grade** (`offers:recent`, página `/`) — só quando `list_on_homepage=true`: aprovação
+   admin (`publish_offer_to_site`) ou scheduler (Task 12).
+
+**Semântica de `published_to_site` no SQLite:** indica listagem na **grade**, não existência
+da LP. `site_synced` no `DealData` reflete sucesso do sync da LP (diagnóstico).
+
+**Contrato HTTP:** `POST /api/offers` aceita `list_on_homepage` (boolean opcional); sempre
+grava `offer:{slug}`; atualiza `offers:recent` apenas se `true`.
+
+## Gestão KV via WebUI admin — Task 10-4-3
+
+**Contexto:** após 10-4-2, remover ofertas da grade ou apagar LPs exigia editar o KV manualmente
+no dashboard Cloudflare.
+
+**Decisão:** endpoints autenticados no Worker (`GET /api/offers`, `POST /api/offers/remove`)
+com o mesmo `SYNC_API_TOKEN`; página admin `/site-offers` no WebUI lista o KV e aplica remoções
+selecionadas (grade e/ou LP). `core/site_kv.py` encapsula o HTTP. Remover da grade também
+limpa `published_to_site` no SQLite quando a linha existe. **Remover todas** em `/review` apaga
+só pendentes no SQLite (não KV), complemento da 10-4-1.

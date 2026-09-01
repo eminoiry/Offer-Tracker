@@ -10,7 +10,7 @@ import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import Column, DateTime, Float, Integer, Text, create_engine, text
+from sqlalchemy import Boolean, Column, DateTime, Float, Integer, Text, create_engine, text
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 from core.models import DealData
@@ -50,6 +50,8 @@ class Offer(Base):
     source_url = Column(Text)
     source = Column(Text, nullable=False)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    published_to_site = Column(Boolean, nullable=False, default=False)
+    published_at = Column(DateTime, nullable=True)
 
 
 _engine = None
@@ -101,8 +103,8 @@ def _get_offers_column_types(engine) -> dict[str, str]:
     return {row[1]: row[2] for row in rows}
 
 
-def _is_legacy_offers_schema(columns: dict[str, str]) -> bool:
-    """Detect pre-Task 7.2 schema (affiliate_link, price as text, missing new columns)."""
+def _is_pre_task72_legacy_schema(columns: dict[str, str]) -> bool:
+    """Detect pre-Task 7.2 schema (affiliate_link, price as text, missing 7.2 columns)."""
     if not columns:
         return False
     if "affiliate_link" in columns:
@@ -116,6 +118,18 @@ def _is_legacy_offers_schema(columns: dict[str, str]) -> bool:
         if required not in columns:
             return True
     return False
+
+
+def _is_missing_publish_columns(columns: dict[str, str]) -> bool:
+    """Detect post-7.2 schema missing Task 10-1 publish gate columns."""
+    if not columns:
+        return False
+    return "published_to_site" not in columns or "published_at" not in columns
+
+
+def _is_legacy_offers_schema(columns: dict[str, str]) -> bool:
+    """Detect schema that requires migration (pre-7.2 or missing publish columns)."""
+    return _is_pre_task72_legacy_schema(columns) or _is_missing_publish_columns(columns)
 
 
 def _count_offers_rows(engine) -> int:
@@ -138,51 +152,27 @@ def _drop_and_recreate_offers_table() -> None:
     Base.metadata.create_all(engine)
 
 
-def check_schema_compatibility(row_threshold: int | None = None) -> None:
-    """Verify offers table matches post-Task 7.2 schema; migrate or abort startup.
-
-    Call after init_db() on application startup. If legacy schema is detected with
-  fewer than LEGACY_SCHEMA_ROW_THRESHOLD rows, drops and recreates the table
-    (after backup). If row count exceeds the threshold, logs ERROR, attempts admin
-    notification, and raises LegacySchemaMigrationRequiredError.
-    """
-    threshold = row_threshold if row_threshold is not None else LEGACY_SCHEMA_ROW_THRESHOLD
-    engine = _get_engine()
-
-    if not _offers_table_exists(engine):
-        msg = "Schema check: offers table absent (will be created on first use)"
-        logger.info(msg)
-        event_bus.log(msg, source="db")
-        return
-
+def _migrate_add_publish_columns(engine) -> None:
+    """ALTER TABLE to add published_to_site / published_at (Task 10-1)."""
     columns = _get_offers_column_types(engine)
-    if not _is_legacy_offers_schema(columns):
-        msg = "Schema check passed: offers table matches current schema"
-        logger.info(msg)
-        event_bus.log(msg, source="db")
-        return
+    with engine.connect() as conn:
+        if "published_to_site" not in columns:
+            conn.execute(
+                text(
+                    "ALTER TABLE offers ADD COLUMN published_to_site "
+                    "INTEGER NOT NULL DEFAULT 0"
+                )
+            )
+        if "published_at" not in columns:
+            conn.execute(text("ALTER TABLE offers ADD COLUMN published_at DATETIME"))
+        conn.commit()
 
-    row_count = _count_offers_rows(engine)
-    backup_path = _backup_database(DB_PATH)
-    backup_msg = (
-        f"Legacy offers schema detected ({row_count} rows). "
-        f"Backup saved to {backup_path}"
-    )
-    logger.warning(backup_msg)
-    event_bus.log(backup_msg, level=LogLevel.WARNING, source="db")
 
-    if row_count < threshold:
-        _drop_and_recreate_offers_table()
-        migrate_msg = (
-            f"Legacy schema auto-migrated: dropped offers table and recreated "
-            f"({row_count} rows < threshold {threshold}). Backup: {backup_path}"
-        )
-        logger.warning(migrate_msg)
-        event_bus.log(migrate_msg, level=LogLevel.WARNING, source="db")
-        return
-
+def _raise_legacy_migration_required(
+    row_count: int, threshold: int, backup_path: Path, reason: str
+) -> None:
     error_msg = (
-        f"Legacy offers schema with {row_count} rows (>= {threshold}). "
+        f"{reason} with {row_count} rows (>= {threshold}). "
         f"Automatic migration refused — manual migration required before startup. "
         f"Backup: {backup_path}. See docs/DEPLOYMENT.md section 'Migração de schema'."
     )
@@ -205,6 +195,68 @@ def check_schema_compatibility(row_threshold: int | None = None) -> None:
     raise LegacySchemaMigrationRequiredError(error_msg)
 
 
+def check_schema_compatibility(row_threshold: int | None = None) -> None:
+    """Verify offers table matches current schema; migrate or abort startup.
+
+    Call after init_db() on application startup. Pre-Task 7.2 legacy schema with
+    fewer than LEGACY_SCHEMA_ROW_THRESHOLD rows: drop + recreate (after backup).
+    Missing publish columns (Task 10-1): ALTER TABLE ADD COLUMN — always auto, any row count
+    (non-destructive). Pre-Task 7.2 legacy: drop + recreate only below threshold; above
+    threshold raises LegacySchemaMigrationRequiredError.
+    """
+    threshold = row_threshold if row_threshold is not None else LEGACY_SCHEMA_ROW_THRESHOLD
+    engine = _get_engine()
+
+    if not _offers_table_exists(engine):
+        msg = "Schema check: offers table absent (will be created on first use)"
+        logger.info(msg)
+        event_bus.log(msg, source="db")
+        return
+
+    columns = _get_offers_column_types(engine)
+    pre72_legacy = _is_pre_task72_legacy_schema(columns)
+    missing_publish = _is_missing_publish_columns(columns)
+
+    if not pre72_legacy and not missing_publish:
+        msg = "Schema check passed: offers table matches current schema"
+        logger.info(msg)
+        event_bus.log(msg, source="db")
+        return
+
+    row_count = _count_offers_rows(engine)
+    backup_path = _backup_database(DB_PATH)
+    backup_msg = (
+        f"Offers schema migration required ({row_count} rows). "
+        f"Backup saved to {backup_path}"
+    )
+    logger.warning(backup_msg)
+    event_bus.log(backup_msg, level=LogLevel.WARNING, source="db")
+
+    if pre72_legacy:
+        if row_count < threshold:
+            _drop_and_recreate_offers_table()
+            migrate_msg = (
+                f"Pre-7.2 schema auto-migrated: dropped offers table and recreated "
+                f"({row_count} rows < threshold {threshold}). Backup: {backup_path}"
+            )
+            logger.warning(migrate_msg)
+            event_bus.log(migrate_msg, level=LogLevel.WARNING, source="db")
+            return
+        _raise_legacy_migration_required(
+            row_count, threshold, backup_path, "Pre-Task 7.2 offers schema"
+        )
+
+    if missing_publish:
+        _migrate_add_publish_columns(engine)
+        migrate_msg = (
+            f"Publish columns auto-migrated via ALTER TABLE "
+            f"({row_count} rows). Backup: {backup_path}"
+        )
+        logger.warning(migrate_msg)
+        event_bus.log(migrate_msg, level=LogLevel.WARNING, source="db")
+        return
+
+
 def _slugify(text: str) -> str:
     """Convert text to a URL-friendly slug."""
     text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
@@ -219,6 +271,25 @@ def _unique_slug(title: str, row_id: int) -> str:
     base = _slugify(title)
     suffix = hashlib.md5(str(row_id).encode()).hexdigest()[:6]
     return f"{base}-{suffix}"
+
+
+def _offer_to_dict(offer: Offer) -> dict:
+    return {
+        "id": offer.id,
+        "slug": offer.slug,
+        "marketplace": offer.marketplace,
+        "title": offer.title,
+        "price": offer.price,
+        "original_price": offer.original_price,
+        "discount_percent": offer.discount_percent,
+        "image_url": offer.image_url,
+        "affiliate_url": offer.affiliate_url,
+        "source_url": offer.source_url,
+        "source": offer.source,
+        "created_at": offer.created_at.isoformat() if offer.created_at else None,
+        "published_to_site": bool(offer.published_to_site),
+        "published_at": offer.published_at.isoformat() if offer.published_at else None,
+    }
 
 
 def insert_offer(deal: DealData, source: str = "bot") -> int | None:
@@ -258,20 +329,7 @@ def get_offer_by_id(row_id: int) -> dict | None:
             offer = session.query(Offer).filter(Offer.id == row_id).first()
             if not offer:
                 return None
-            return {
-                "id": offer.id,
-                "slug": offer.slug,
-                "marketplace": offer.marketplace,
-                "title": offer.title,
-                "price": offer.price,
-                "original_price": offer.original_price,
-                "discount_percent": offer.discount_percent,
-                "image_url": offer.image_url,
-                "affiliate_url": offer.affiliate_url,
-                "source_url": offer.source_url,
-                "source": offer.source,
-                "created_at": offer.created_at.isoformat() if offer.created_at else None,
-            }
+            return _offer_to_dict(offer)
     except Exception:
         logger.exception("Failed to fetch offer by id: %s", row_id)
         return None
@@ -285,20 +343,7 @@ def get_offer_by_slug(slug: str) -> dict | None:
             offer = session.query(Offer).filter(Offer.slug == slug).first()
             if not offer:
                 return None
-            return {
-                "id": offer.id,
-                "slug": offer.slug,
-                "marketplace": offer.marketplace,
-                "title": offer.title,
-                "price": offer.price,
-                "original_price": offer.original_price,
-                "discount_percent": offer.discount_percent,
-                "image_url": offer.image_url,
-                "affiliate_url": offer.affiliate_url,
-                "source_url": offer.source_url,
-                "source": offer.source,
-                "created_at": offer.created_at.isoformat() if offer.created_at else None,
-            }
+            return _offer_to_dict(offer)
     except Exception:
         logger.exception("Failed to fetch offer by slug: %s", slug)
         return None
@@ -315,23 +360,91 @@ def get_recent_offers(limit: int = 100) -> list[dict]:
                 .limit(limit)
                 .all()
             )
-            return [
-                {
-                    "id": o.id,
-                    "slug": o.slug,
-                    "marketplace": o.marketplace,
-                    "title": o.title,
-                    "price": o.price,
-                    "original_price": o.original_price,
-                    "discount_percent": o.discount_percent,
-                    "image_url": o.image_url,
-                    "affiliate_url": o.affiliate_url,
-                    "source_url": o.source_url,
-                    "source": o.source,
-                    "created_at": o.created_at.isoformat() if o.created_at else None,
-                }
-                for o in offers
-            ]
+            return [_offer_to_dict(o) for o in offers]
     except Exception:
         logger.exception("Failed to fetch recent offers")
         return []
+
+
+def get_offers_pending_review(limit: int = 100) -> list[dict]:
+    """Offers not yet published to the public site (KV), newest first."""
+    try:
+        SessionLocal = _get_session_factory()
+        with SessionLocal() as session:
+            offers = (
+                session.query(Offer)
+                .filter(Offer.published_to_site.is_(False))
+                .order_by(Offer.created_at.desc())
+                .limit(limit)
+                .all()
+            )
+            return [_offer_to_dict(o) for o in offers]
+    except Exception:
+        logger.exception("Failed to fetch offers pending review")
+        return []
+
+
+def mark_offer_published(offer_id: int) -> bool:
+    """Mark offer as published to the public site. Returns False if id not found."""
+    try:
+        SessionLocal = _get_session_factory()
+        with SessionLocal() as session:
+            offer = session.query(Offer).filter(Offer.id == offer_id).first()
+            if not offer:
+                return False
+            offer.published_to_site = True
+            offer.published_at = datetime.now(timezone.utc)
+            session.commit()
+            return True
+    except Exception:
+        logger.exception("Failed to mark offer published: id=%s", offer_id)
+        return False
+
+
+def delete_offer(offer_id: int) -> bool:
+    """Delete a single offer from SQLite. Does not remove from Cloudflare KV."""
+    try:
+        SessionLocal = _get_session_factory()
+        with SessionLocal() as session:
+            offer = session.query(Offer).filter(Offer.id == offer_id).first()
+            if not offer:
+                return False
+            session.delete(offer)
+            session.commit()
+            return True
+    except Exception:
+        logger.exception("Failed to delete offer: id=%s", offer_id)
+        return False
+
+
+def delete_all_pending_offers() -> dict:
+    """Delete all unpublished offers from SQLite. Does not remove from Cloudflare KV."""
+    try:
+        SessionLocal = _get_session_factory()
+        with SessionLocal() as session:
+            offers = session.query(Offer).filter(Offer.published_to_site.is_(False)).all()
+            slugs = [o.slug for o in offers]
+            for offer in offers:
+                session.delete(offer)
+            session.commit()
+            return {"deleted_count": len(slugs), "slugs": slugs}
+    except Exception:
+        logger.exception("Failed to delete all pending offers")
+        return {"deleted_count": 0, "slugs": []}
+
+
+def mark_offer_unpublished_by_slug(slug: str) -> bool:
+    """Clear grade publish flags for an offer by slug. Returns False if slug not found."""
+    try:
+        SessionLocal = _get_session_factory()
+        with SessionLocal() as session:
+            offer = session.query(Offer).filter(Offer.slug == slug).first()
+            if not offer:
+                return False
+            offer.published_to_site = False
+            offer.published_at = None
+            session.commit()
+            return True
+    except Exception:
+        logger.exception("Failed to mark offer unpublished: slug=%s", slug)
+        return False

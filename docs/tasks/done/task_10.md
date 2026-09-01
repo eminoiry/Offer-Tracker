@@ -1,5 +1,11 @@
 # Task 10 — Concluída
 
+> **Adendos (10-1 … 10-5):** o comportamento de publicação **mudou** após esta task original.
+> Ver índice em [`docs/tasks/done/task_10-adendos.md`](task_10-adendos.md). Resumo atual:
+> - **LP** (`/oferta/{slug}`): sync imediato ao persistir (`sync_offer_lp_to_site`, Task 10-4-2).
+> - **Grade** (`/`): só após **Publicar na grade** no `/review` ou scheduler (Task 12).
+> - **Gestão KV:** `/site-offers` (Task 10-4-3). Bot de usuários não posta no canal (10-3).
+
 **Data:** 31/08/2026
 
 ## O que foi feito

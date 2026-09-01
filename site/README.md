@@ -164,14 +164,23 @@ Respostas esperadas:
 | Sucesso | 200 | `{"ok":true,"slug":"teste-curl"}` |
 | Sem token / token errado | 401 | `{"error":"Unauthorized"}` |
 | Campo faltando | 400 | `{"error":"Missing required field: ..."}` |
-| Método não POST | 405 | `{"error":"Method not allowed"}` |
+| Método não permitido | 405 | `{"error":"Method not allowed"}` |
+
+### GET /api/offers (listar KV)
+
+Bearer token igual ao POST. Resposta `{ "offers": [...] }` com `on_homepage` e `has_lp`.
+
+### POST /api/offers/remove
+
+Corpo JSON com `slugs`, `remove_from_homepage`, `remove_lp` (ver `docs/DATA_SCHEMA.md`).
 
 Após sucesso em production, confira:
 
-- `GET https://<nome-do-projeto>.pages.dev/` — oferta na grade
 - `GET https://<nome-do-projeto>.pages.dev/oferta/teste-curl` — landing page
+- Com `list_on_homepage: true` no POST: oferta também na grade em `GET /`
+- Com `list_on_homepage: false` (default): LP existe, grade **não** inclui a oferta
 
 Após sucesso em dev local:
 
-- `GET http://localhost:8788/` — oferta na grade (sem `affiliate_url` no KV `offers:recent`)
 - `GET http://localhost:8788/oferta/teste-curl` — landing page com botão "Comprar agora"
+- `GET http://localhost:8788/` — grade só se o POST incluiu `list_on_homepage: true`

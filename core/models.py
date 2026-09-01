@@ -25,6 +25,7 @@ class DealData(BaseModel):
     discount_percent: float | None = Field(default=None)
     needs_manual_review: bool = False
     site_synced: bool = False
+    published_to_site: bool = False
     slug: str | None = None
 
     @model_validator(mode="after")

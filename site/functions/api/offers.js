@@ -1,9 +1,12 @@
 /**
- * Pages Function — POST /api/offers
+ * Pages Function — GET/POST /api/offers
  *
- * Authenticated write endpoint: backend homelab pushes new offers into KV.
+ * GET: list offers in KV (grade + individual LPs).
+ * POST: authenticated write — backend homelab pushes new offers into KV.
  * Binding: OFFERS_KV. Secret: SYNC_API_TOKEN (Bearer token, never exposed to frontend).
  */
+
+import { isAuthorized, jsonResponse } from "../_shared/sync_api.js";
 
 const REQUIRED_FIELDS = [
   "slug",
@@ -16,12 +19,30 @@ const REQUIRED_FIELDS = [
   "created_at",
 ];
 
-export async function onRequest(context) {
+export async function onRequestGet(context) {
   const { request } = context;
 
-  if (request.method !== "POST") {
-    return jsonResponse({ error: "Method not allowed" }, 405);
+  if (!isAuthorized(request, context.env)) {
+    return jsonResponse({ error: "Unauthorized" }, 401);
   }
+
+  try {
+    const kv = context.env.OFFERS_KV;
+    if (!kv) {
+      console.error("GET /api/offers: OFFERS_KV binding missing");
+      return jsonResponse({ error: "Internal server error" }, 500);
+    }
+
+    const offers = await listSiteOffers(kv);
+    return jsonResponse({ offers }, 200);
+  } catch (err) {
+    console.error("GET /api/offers: KV read failed", err);
+    return jsonResponse({ error: "Internal server error" }, 500);
+  }
+}
+
+export async function onRequestPost(context) {
+  const { request } = context;
 
   if (!isAuthorized(request, context.env)) {
     return jsonResponse({ error: "Unauthorized" }, 401);
@@ -44,6 +65,7 @@ export async function onRequest(context) {
   }
 
   const offer = normalizeOffer(body);
+  const listOnHomepage = body.list_on_homepage === true;
   const recentEntry = toRecentEntry(offer);
 
   try {
@@ -55,13 +77,15 @@ export async function onRequest(context) {
 
     await kv.put(`offer:${offer.slug}`, JSON.stringify(offer));
 
-    const rawRecent = await kv.get("offers:recent", { type: "json" });
-    const recent = Array.isArray(rawRecent) ? rawRecent : [];
-    const withoutSlug = recent.filter((item) => item?.slug !== offer.slug);
-    withoutSlug.unshift(recentEntry);
-    const truncated = withoutSlug.slice(0, 100);
+    if (listOnHomepage) {
+      const rawRecent = await kv.get("offers:recent", { type: "json" });
+      const recent = Array.isArray(rawRecent) ? rawRecent : [];
+      const withoutSlug = recent.filter((item) => item?.slug !== offer.slug);
+      withoutSlug.unshift(recentEntry);
+      const truncated = withoutSlug.slice(0, 100);
 
-    await kv.put("offers:recent", JSON.stringify(truncated));
+      await kv.put("offers:recent", JSON.stringify(truncated));
+    }
   } catch (err) {
     console.error("POST /api/offers: KV write failed", err);
     return jsonResponse({ error: "Internal server error" }, 500);
@@ -70,19 +94,74 @@ export async function onRequest(context) {
   return jsonResponse({ ok: true, slug: offer.slug }, 200);
 }
 
-function isAuthorized(request, env) {
-  const expected = env.SYNC_API_TOKEN;
-  if (!expected) {
-    return false;
+async function listSiteOffers(kv) {
+  const bySlug = new Map();
+
+  const rawRecent = await kv.get("offers:recent", { type: "json" });
+  const recent = Array.isArray(rawRecent) ? rawRecent : [];
+  for (const item of recent) {
+    if (!item?.slug) {
+      continue;
+    }
+    bySlug.set(item.slug, {
+      slug: item.slug,
+      title: item.title || item.slug,
+      price: item.price,
+      marketplace: item.marketplace || "",
+      created_at: item.created_at || "",
+      on_homepage: true,
+      has_lp: false,
+    });
   }
 
-  const header = request.headers.get("Authorization") || "";
-  if (!header.startsWith("Bearer ")) {
-    return false;
-  }
+  let cursor = undefined;
+  do {
+    const listResult = await kv.list({ prefix: "offer:", cursor });
+    for (const key of listResult.keys) {
+      const slug = key.name.replace(/^offer:/, "");
+      if (!slug) {
+        continue;
+      }
 
-  const provided = header.slice("Bearer ".length).trim();
-  return provided.length > 0 && provided === expected;
+      const existing = bySlug.get(slug) || {
+        slug,
+        title: slug,
+        price: null,
+        marketplace: "",
+        created_at: "",
+        on_homepage: false,
+        has_lp: true,
+      };
+
+      const raw = await kv.get(key.name, { type: "json" });
+      if (raw && typeof raw === "object") {
+        if (raw.title) {
+          existing.title = raw.title;
+        }
+        if (raw.price != null) {
+          existing.price = raw.price;
+        }
+        if (raw.marketplace) {
+          existing.marketplace = raw.marketplace;
+        }
+        if (raw.created_at) {
+          existing.created_at = raw.created_at;
+        }
+      }
+      existing.has_lp = true;
+      bySlug.set(slug, existing);
+    }
+
+    cursor = listResult.list_complete ? undefined : listResult.cursor;
+  } while (cursor);
+
+  const offers = Array.from(bySlug.values());
+  offers.sort((a, b) => {
+    const ta = a.created_at || "";
+    const tb = b.created_at || "";
+    return tb.localeCompare(ta);
+  });
+  return offers;
 }
 
 function validateOfferPayload(body) {
@@ -135,6 +214,12 @@ function validateOfferPayload(body) {
     }
   }
 
+  if ("list_on_homepage" in body && body.list_on_homepage != null) {
+    if (typeof body.list_on_homepage !== "boolean") {
+      return "Invalid field: list_on_homepage must be a boolean";
+    }
+  }
+
   return null;
 }
 
@@ -174,11 +259,4 @@ function isNonEmptyString(value) {
 
 function isFiniteNumber(value) {
   return typeof value === "number" && Number.isFinite(value);
-}
-
-function jsonResponse(body, status) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json" },
-  });
 }

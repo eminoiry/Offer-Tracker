@@ -9,7 +9,8 @@ from pydantic import SecretStr
 from config import Settings
 from core.models import DealData, SourceType
 from core.router import AffiliateRouter
-from core.site_sync import sync_offer_to_site
+from core.site_sync import sync_offer_lp_to_site, sync_offer_to_site
+from core.site_publish import publish_offer_to_site
 
 
 def _sample_offer_dict() -> dict:
@@ -25,6 +26,8 @@ def _sample_offer_dict() -> dict:
         "source_url": "https://example.com/product",
         "source": "bot",
         "created_at": "2026-08-31T12:00:00Z",
+        "published_to_site": False,
+        "published_at": None,
     }
 
 
@@ -62,7 +65,40 @@ async def test_sync_success_returns_true():
     call_kwargs = mock_client.post.await_args.kwargs
     assert call_kwargs["json"]["affiliate_url"] == "https://example.com/affiliate"
     assert call_kwargs["json"]["slug"] == "produto-teste-abc123"
+    assert call_kwargs["json"]["list_on_homepage"] is False
     assert call_kwargs["headers"]["Authorization"] == "Bearer test-sync-token"
+
+
+@pytest.mark.asyncio
+async def test_sync_lp_wrapper_sends_list_on_homepage_false():
+    response = MagicMock(status_code=200)
+    mock_client = _mock_http_client(response)
+
+    with (
+        patch("core.site_sync.get_settings", return_value=_sync_settings()),
+        patch("httpx.AsyncClient", return_value=mock_client),
+    ):
+        result = await sync_offer_lp_to_site(_sample_offer_dict())
+
+    assert result is True
+    call_kwargs = mock_client.post.await_args.kwargs
+    assert call_kwargs["json"]["list_on_homepage"] is False
+
+
+@pytest.mark.asyncio
+async def test_sync_with_list_on_homepage_true():
+    response = MagicMock(status_code=200)
+    mock_client = _mock_http_client(response)
+
+    with (
+        patch("core.site_sync.get_settings", return_value=_sync_settings()),
+        patch("httpx.AsyncClient", return_value=mock_client),
+    ):
+        result = await sync_offer_to_site(_sample_offer_dict(), list_on_homepage=True)
+
+    assert result is True
+    call_kwargs = mock_client.post.await_args.kwargs
+    assert call_kwargs["json"]["list_on_homepage"] is True
 
 
 @pytest.mark.asyncio
@@ -121,17 +157,17 @@ async def test_sync_skipped_when_not_configured():
 
 
 @pytest.mark.asyncio
-async def test_router_resolve_triggers_site_sync(tmp_path):
-    """Resolved offer should call sync with persisted row payload."""
+async def test_router_resolve_syncs_lp_only(tmp_path):
+    """resolve() persists locally and syncs LP without listing on homepage."""
     import core.db as db_mod
 
-    db_mod.DB_PATH = tmp_path / "router_sync.db"
+    db_mod.DB_PATH = tmp_path / "router_lp_sync.db"
     db_mod._engine = None
     db_mod._SessionLocal = None
     db_mod.init_db()
 
     deal = DealData(
-        title="Router Sync Test",
+        title="Router LP Sync Test",
         price=49.9,
         affiliate_url="https://example.com/affiliate",
         source_url="https://shopee.com.br/product/1",
@@ -144,19 +180,128 @@ async def test_router_resolve_triggers_site_sync(tmp_path):
     mock_adapter.resolve = AsyncMock(return_value=deal)
 
     router = AffiliateRouter([mock_adapter])
-    sync_mock = AsyncMock(return_value=True)
+    lp_sync_mock = AsyncMock(return_value=True)
 
     with (
         patch("core.router.resolve_redirect", AsyncMock(return_value="https://shopee.com.br/product/1")),
         patch("core.router.clean_affiliate_params", return_value="https://shopee.com.br/product/1"),
-        patch("core.router.sync_offer_to_site", sync_mock),
+        patch("core.router.sync_offer_lp_to_site", lp_sync_mock),
     ):
-        result = await router.resolve("https://shopee.com.br/product/1")
+        result = await router.resolve("https://shopee.com.br/product/1", source="bot")
 
     assert result.site_synced is True
-    sync_mock.assert_awaited_once()
-    synced_offer = sync_mock.await_args.args[0]
-    assert synced_offer["title"] == "Router Sync Test"
-    assert synced_offer["affiliate_url"] == "https://example.com/affiliate"
-    assert synced_offer["slug"]
-    assert synced_offer["source"] == "bot"
+    assert result.published_to_site is False
+    assert result.slug
+    lp_sync_mock.assert_awaited_once()
+    synced_offer = lp_sync_mock.await_args.args[0]
+    assert synced_offer["slug"] == result.slug
+
+    row = db_mod.get_offer_by_id(1)
+    assert row is not None
+    assert row["source"] == "bot"
+    assert row["published_to_site"] is False
+
+
+@pytest.mark.asyncio
+async def test_publish_offer_to_site_success_marks_published(tmp_path):
+    import core.db as db_mod
+    from core.models import DealData, SourceType
+
+    db_mod.DB_PATH = tmp_path / "publish_ok.db"
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+    db_mod.init_db()
+
+    deal = DealData(
+        title="Publish Test",
+        price=10.0,
+        affiliate_url="https://example.com/affiliate",
+        source_url="https://shopee.com.br/p",
+        marketplace="shopee",
+        source_type=SourceType.API,
+    )
+    row_id = db_mod.insert_offer(deal, source="bot")
+    assert row_id is not None
+
+    response = MagicMock(status_code=200)
+    mock_client = _mock_http_client(response)
+
+    with (
+        patch("core.site_sync.get_settings", return_value=_sync_settings()),
+        patch("httpx.AsyncClient", return_value=mock_client),
+    ):
+        ok = await publish_offer_to_site(row_id)
+
+    assert ok is True
+    row = db_mod.get_offer_by_id(row_id)
+    assert row is not None
+    assert row["published_to_site"] is True
+    assert row["published_at"] is not None
+    call_kwargs = mock_client.post.await_args.kwargs
+    assert call_kwargs["json"]["list_on_homepage"] is True
+
+
+@pytest.mark.asyncio
+async def test_publish_offer_to_site_failure_does_not_mark(tmp_path):
+    import core.db as db_mod
+    from core.models import DealData, SourceType
+
+    db_mod.DB_PATH = tmp_path / "publish_fail.db"
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+    db_mod.init_db()
+
+    deal = DealData(
+        title="Publish Fail",
+        price=10.0,
+        affiliate_url="https://example.com/affiliate",
+        source_url="https://shopee.com.br/p",
+        marketplace="shopee",
+        source_type=SourceType.API,
+    )
+    row_id = db_mod.insert_offer(deal, source="bot")
+    assert row_id is not None
+
+    response = MagicMock(status_code=500)
+    mock_client = _mock_http_client(response)
+
+    with (
+        patch("core.site_sync.get_settings", return_value=_sync_settings()),
+        patch("httpx.AsyncClient", return_value=mock_client),
+    ):
+        ok = await publish_offer_to_site(row_id)
+
+    assert ok is False
+    row = db_mod.get_offer_by_id(row_id)
+    assert row is not None
+    assert row["published_to_site"] is False
+    assert row["published_at"] is None
+
+
+@pytest.mark.asyncio
+async def test_publish_offer_to_site_idempotent_skips_http(tmp_path):
+    import core.db as db_mod
+    from core.models import DealData, SourceType
+
+    db_mod.DB_PATH = tmp_path / "publish_idempotent.db"
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+    db_mod.init_db()
+
+    deal = DealData(
+        title="Already Published",
+        price=10.0,
+        affiliate_url="https://example.com/affiliate",
+        source_url="https://shopee.com.br/p",
+        marketplace="shopee",
+        source_type=SourceType.API,
+    )
+    row_id = db_mod.insert_offer(deal, source="bot")
+    assert row_id is not None
+    db_mod.mark_offer_published(row_id)
+
+    with patch("httpx.AsyncClient") as mock_client_cls:
+        ok = await publish_offer_to_site(row_id)
+
+    assert ok is True
+    mock_client_cls.assert_not_called()
