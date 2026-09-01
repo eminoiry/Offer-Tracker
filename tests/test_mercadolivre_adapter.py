@@ -956,3 +956,84 @@ class TestGetDealInfoSocialFastPath:
         assert deal.affiliate_url == "https://meli.la/socialfast"
         assert deal.source_url == social_url
         assert deal.source_type == SourceType.SCRAPER
+
+
+class TestExtractUpProductUrl:
+    def test_extracts_up_mlb_from_social_redirect(self, adapter):
+        html = (FIXTURES_DIR / "ml_social_up_redirect.html").read_text(encoding="utf-8")
+        result = adapter._extract_product_url_from_html(
+            html,
+            "https://www.mercadolivre.com.br/social/matlopes1",
+        )
+        assert result is not None
+        assert "/up/MLBU2335372702" in result
+
+    def test_is_ml_product_path_accepts_up(self, adapter):
+        up_url = (
+            "https://www.mercadolivre.com.br/ngf5-pomada/up/MLBU2335372702"
+            "?pdp_filters=item_id%3AMLB3738735252"
+        )
+        assert adapter._is_ml_product_path(up_url)
+
+    @pytest.mark.asyncio
+    async def test_resolves_social_page_via_up_link(self, adapter_with_session):
+        social_url = "https://www.mercadolivre.com.br/social/matlopes1"
+        html = (FIXTURES_DIR / "ml_social_up_redirect.html").read_text(encoding="utf-8")
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.url = social_url
+        mock_response.text = html
+
+        with _httpx_client_patch(get_response=mock_response):
+            result = await adapter_with_session._resolve_canonical_product_url_via_http(
+                social_url
+            )
+
+        assert result is not None
+        assert "/up/MLBU2335372702" in result
+
+    @pytest.mark.asyncio
+    async def test_social_up_url_fast_path(self, adapter):
+        social_url = "https://www.mercadolivre.com.br/social/matlopes1"
+        canonical = (
+            "https://www.mercadolivre.com.br/ngf5-pomada/up/MLBU2335372702"
+            "?pdp_filters=item_id%3AMLB3738735252"
+        )
+        api_metadata = {
+            "title": "Ngf-5 Pomada",
+            "price": 50.25,
+            "original_price": 52.9,
+            "image_url": "https://img.test/p.webp",
+            "available": True,
+        }
+        mock_ctx = AsyncMock()
+
+        with (
+            patch.object(
+                adapter,
+                "_resolve_canonical_product_url_via_http",
+                new_callable=AsyncMock,
+                return_value=canonical,
+            ),
+            patch.object(
+                adapter,
+                "_fetch_metadata",
+                new_callable=AsyncMock,
+                return_value=api_metadata,
+            ) as mock_fetch,
+            patch.object(
+                adapter,
+                "_create_affiliate_link_via_api",
+                new_callable=AsyncMock,
+                return_value="https://meli.la/myaffiliate",
+            ) as mock_create,
+            patch("adapters.mercadolivre.ml_browser_page", return_value=mock_ctx),
+        ):
+            deal = await adapter.get_deal_info(social_url)
+
+        mock_fetch.assert_called_once_with(canonical)
+        mock_create.assert_called_once_with(canonical)
+        mock_ctx.__aenter__.assert_not_called()
+        assert deal.price == 50.25
+        assert deal.affiliate_url == "https://meli.la/myaffiliate"
+        assert deal.source_type == SourceType.SCRAPER

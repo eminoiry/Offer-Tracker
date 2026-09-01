@@ -27,5 +27,7 @@ site/wrangler.toml
 .idea/
 .DS_Store
 
-# --- IDE Files ---
+# --- IDE and AI Agents Files ---
 .cursorrules
+docs/
+AGENTS.md

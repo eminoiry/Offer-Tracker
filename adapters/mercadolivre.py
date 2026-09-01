@@ -22,7 +22,7 @@ from core.monitor import LogLevel, event_bus
 logger = logging.getLogger(__name__)
 
 SESSION_EXPIRY_NOTIFICATION_COOLDOWN = timedelta(minutes=30)
-ML_PRODUCT_PATH_RE = re.compile(r"/p/MLB", re.IGNORECASE)
+ML_PRODUCT_PATH_RE = re.compile(r"/(?:p|up)/MLB", re.IGNORECASE)
 ML_CREATE_LINK_URL = (
     "https://www.mercadolivre.com.br/affiliate-program/api/v2/affiliates/createLink"
 )
@@ -42,6 +42,34 @@ ML_BLOCKED_TEXT_PATTERNS = (
 
 _ml_scrape_semaphore: asyncio.Semaphore | None = None
 _ml_scrape_semaphore_limit: int | None = None
+
+
+def _debug_session_log(
+    location: str,
+    message: str,
+    data: dict,
+    hypothesis_id: str,
+) -> None:
+    # #region agent log
+    try:
+        with open("debug-d3daf1.log", "a", encoding="utf-8") as log_file:
+            log_file.write(
+                json.dumps(
+                    {
+                        "sessionId": "d3daf1",
+                        "location": location,
+                        "message": message,
+                        "data": data,
+                        "hypothesisId": hypothesis_id,
+                        "timestamp": int(datetime.now(timezone.utc).timestamp() * 1000),
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+    except OSError:
+        pass
+    # #endregion
 
 
 def _get_ml_scrape_semaphore(settings: Settings) -> asyncio.Semaphore:
@@ -81,6 +109,16 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
         canonical_url = (
             await self._resolve_canonical_product_url_via_http(clean_url) or clean_url
         )
+        _debug_session_log(
+            "mercadolivre.py:_get_deal_info_unlocked",
+            "canonical after HTTP resolve",
+            {
+                "clean_url": clean_url[:120],
+                "canonical_url": canonical_url[:120],
+                "is_product": self._is_ml_product_path(canonical_url),
+            },
+            "H1",
+        )
 
         event_bus.log(
             f"Scraping ML: {clean_url} (session={'active' if has_session else 'none'})",
@@ -89,14 +127,16 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
 
         try:
             http_metadata = await self._fetch_metadata(canonical_url)
-            metadata_from_http = http_metadata is not None
+            metadata_from_http = (
+                http_metadata is not None and self._is_ml_product_path(canonical_url)
+            )
 
             title: str | None = None
             price: float | None = None
             original_price: float | None = None
             image_url: str | None = None
 
-            if http_metadata:
+            if http_metadata and self._is_ml_product_path(canonical_url):
                 title = http_metadata.get("title")
                 price = http_metadata.get("price")
                 original_price = http_metadata.get("original_price")
@@ -137,6 +177,7 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
 
                     await self._follow_affiliate_redirect(page)
 
+                    canonical_url = self._canonical_from_page_url(page.url, canonical_url)
                     title = await self._first_text(
                         page,
                         ["h1.ui-pdp-title", "h1", "meta[property='og:title']"],
@@ -158,6 +199,36 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
                         await self._raise_if_blocked_page(page, canonical_url)
 
                     await self._follow_affiliate_redirect(page)
+
+                    canonical_url = self._canonical_from_page_url(page.url, canonical_url)
+                    if not price or price == 0.0:
+                        title = await self._first_text(
+                            page,
+                            ["h1.ui-pdp-title", "h1", "meta[property='og:title']"],
+                        ) or title
+                        price = await self._extract_price(page) or price
+                        original_price = (
+                            await self._extract_original_price(page) or original_price
+                        )
+                        image_url = (
+                            await self._first_attr(
+                                page, "meta[property='og:image']", "content"
+                            )
+                            or await self._first_attr(page, "figure img", "src")
+                            or image_url
+                        )
+
+                _debug_session_log(
+                    "mercadolivre.py:_get_deal_info_unlocked",
+                    "before createLink",
+                    {
+                        "page_url": page.url[:120],
+                        "canonical_url": canonical_url[:120],
+                        "price": price,
+                        "metadata_from_http": metadata_from_http,
+                    },
+                    "H2",
+                )
 
                 if self._looks_like_blocked_text(title):
                     await self._raise_if_blocked_page(page, canonical_url)
@@ -515,8 +586,16 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
         return bool(ML_PRODUCT_PATH_RE.search(urlparse(url).path))
 
     @staticmethod
+    def _canonical_from_page_url(page_url: str, fallback: str) -> str:
+        """Prefer product /p/ or /up/ URL from browser navigation over social landing."""
+        cleaned = MercadoLivreAdapter._clean_ml_scrape_url(page_url)
+        if MercadoLivreAdapter._is_ml_product_path(cleaned):
+            return cleaned
+        return fallback
+
+    @staticmethod
     def _extract_product_url_from_html(html: str, base_url: str) -> str | None:
-        """Parse product /p/MLB URL from affiliate landing or social page HTML."""
+        """Parse product /p/MLB or /up/MLB URL from affiliate landing or social page HTML."""
         goto_patterns = (
             r'<a[^>]+href="([^"]+)"[^>]*>\s*Ir para o produto',
             r'<a[^>]+href="([^"]+)"[^>]*>\s*Ir para produto',
@@ -530,7 +609,9 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
                 if MercadoLivreAdapter._is_ml_product_path(resolved):
                     return resolved
 
-        for match in re.finditer(r'href="([^"]*\/p\/MLB[^"]*)"', html, re.IGNORECASE):
+        for match in re.finditer(
+            r'href="([^"]*/(?:p|up)/MLB[^"]*)"', html, re.IGNORECASE
+        ):
             resolved = urljoin(base_url, unescape(match.group(1).strip()))
             if MercadoLivreAdapter._is_ml_product_path(resolved):
                 return resolved
@@ -978,8 +1059,8 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
     async def _navigate_to_first_product(self, page) -> None:
         """On a seller profile page, find and click the first product link."""
         try:
-            # Look for product links with /p/MLB pattern (catalog products)
-            product_link = page.locator('a[href*="/p/MLB"]').first
+            # Look for product links with /p/MLB or /up/MLB pattern
+            product_link = page.locator('a[href*="/p/MLB"], a[href*="/up/MLB"]').first
             if await product_link.count():
                 href = await product_link.get_attribute("href") or ""
                 event_bus.log(
