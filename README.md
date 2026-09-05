@@ -62,10 +62,11 @@ Offer-Tracker/
 |
 +-- scripts/
 |   +-- ml_login.py                 # Abre browser para login manual ML, salva sessao
+|   +-- ml_debug.py                 # Diagnostico HTTP+browser ML (captcha, shared-cart)
 |   +-- push_ml_session.py          # Envia ml_session.json da dev pro TV box via SSH
 |   +-- test_adapters.py            # Smoke test dos adapters (manual)
 |
-+-- tests/                          # 109 testes offline (pytest)
++-- tests/                          # 243 testes offline (pytest)
 |   +-- fixtures/                   # HTML fixtures anonimizados para testes do ML
 |   |   +-- ml_product.html         # Snapshot de pagina de produto ML
 |   |   +-- ml_login.html           # Snapshot de pagina de login ML
@@ -369,19 +370,27 @@ Na primeira execucao, o usuario `admin` e criado automaticamente com uma senha a
 python -m pytest tests/ -v
 ```
 
-109 testes cobrindo (todos offline, sem rede real):
+243 testes cobrindo (todos offline, sem rede real):
 
 | Arquivo | # | O que testa |
 |---------|---|-------------|
 | `test_config.py` | 5 | Parsing de proxy_list |
-| `test_db.py` | 19 | SQLite init, slugify, insert, get_recent, get_by_slug, campos nulos |
-| `test_mercadolivre_adapter.py` | 40 | can_handle, preco BR, extracao DOM, sessao expirada, fluxo get_deal_info |
+| `test_db.py` | 37 | SQLite init, slugify, insert, publish gate, migracoes |
+| `test_health.py` | 2 | Endpoint `/health` |
+| `test_mercadolivre_adapter.py` | 75 | ML: HTTP fast path, createLink, captcha, shared-cart, degraded path |
+| `test_ml_debug.py` | 12 | Helpers do script de diagnostico ML |
+| `test_push_ml_session.py` | 17 | Validacao e comando SSH do push de sessao |
 | `test_models.py` | 5 | DealData, desconto, SourceType |
-| `test_router.py` | 8 | Domain matching por adapter |
+| `test_router.py` | 10 | Domain matching, shared-cart, sync LP |
 | `test_shopee.py` | 8 | Extracao de item ID, dominios |
+| `test_site_kv.py` | 4 | Fetch/remove ofertas no KV do site |
+| `test_site_sync.py` | 11 | POST /api/offers, publish gate |
+| `test_telegram_bot.py` | 15 | Bot: preview, post, shared-cart nao suportado |
 | `test_url_resolver.py` | 18 | Limpeza de params, deteccao de afiliado, extracao de IDs |
-| `test_web_admin.py` | 3 | Shutdown admin-only (admin/regular/unauthenticated) |
-| `test_web_websocket.py` | 3 | WebSocket de logs admin-only (admin conecta, regular/unauthenticated rejeitados) |
+| `test_web_admin.py` | 3 | Shutdown admin-only |
+| `test_web_review.py` | 13 | Review/publish/delete ofertas pendentes |
+| `test_web_site_offers.py` | 5 | Pagina de ofertas publicadas no site |
+| `test_web_websocket.py` | 3 | WebSocket de logs admin-only |
 
 > Config de warnings em `pyproject.toml` (`[tool.pytest.ini_options]`), que também centraliza os filtros.
 
