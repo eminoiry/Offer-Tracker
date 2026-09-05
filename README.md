@@ -62,6 +62,7 @@ Offer-Tracker/
 |
 +-- scripts/
 |   +-- ml_login.py                 # Abre browser para login manual ML, salva sessao
+|   +-- push_ml_session.py          # Envia ml_session.json da dev pro TV box via SSH
 |   +-- test_adapters.py            # Smoke test dos adapters (manual)
 |
 +-- tests/                          # 109 testes offline (pytest)
@@ -308,6 +309,24 @@ aparece no payload de status. `_safe_settings()` (web/routes.py) so expoe as sec
 ```bash
 python scripts/ml_login.py
 # Abre browser -> faca login -> pressione Enter no terminal
+```
+
+Enviar sessao para o TV box (homelab via Tailscale):
+
+```bash
+# Configure ML_SERVER_HOST, ML_SERVER_USER, ML_SERVER_DATA_PATH no .env da dev
+python scripts/push_ml_session.py
+# Digite a senha SSH do TV box quando solicitado
+
+python scripts/push_ml_session.py --restart   # opcional: reinicia o container
+```
+
+Para diagnosticar captcha/bloqueio ou shared-cart (spike local, nao altera o bot):
+
+```bash
+python scripts/ml_debug.py --url "https://www.mercadolivre.com.br/p/MLB..."
+# após resolver captcha no browser, persistir cookies no bot:
+python scripts/ml_debug.py --url "..." --save-session
 ```
 
 ### 4. Iniciar

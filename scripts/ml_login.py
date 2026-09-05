@@ -1,5 +1,6 @@
 """Interactive CLI: open a visible browser for ML affiliate login and save the session.
 
+Official workflow to refresh ml_session.json for the bot after captcha/login issues.
 Uses installed Chrome/Edge when available (captcha usually fails on bundled Chromium).
 Keeps a persistent profile in data/ml_browser_profile for cookies between runs.
 """
@@ -112,6 +113,21 @@ async def main() -> None:
 
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(None, _wait_for_enter)
+
+        final_url = page.url
+        final_title = await page.title()
+        print(f"\nURL final: {final_url}")
+        print(f"Título: {final_title}")
+        final_lower = final_url.lower()
+        if "captcha" in final_lower:
+            print(
+                "AVISO: ainda em página de captcha — a sessão salva pode não "
+                "desbloquear o bot até resolver o desafio."
+            )
+        elif any(token in final_lower for token in ("login", "sign-in", "acesso")):
+            print("AVISO: ainda em página de login — faça login antes de salvar.")
+        else:
+            print("Página parece OK para uso pelo bot (metadata HTTP).")
 
         await context.storage_state(path=str(session_path))
 

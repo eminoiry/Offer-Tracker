@@ -6,6 +6,7 @@ import pytest
 from pydantic import SecretStr
 
 from bot.telegram_bot import TelegramDealsBot
+from adapters.mercadolivre import SharedCartNotSupportedError
 from config import Settings
 from core.models import DealData, SourceType
 
@@ -180,3 +181,86 @@ async def test_process_url_private_reply_uses_site_url_without_sync(bot: Telegra
     preview = update.message.reply_text.await_args.args[0]
     assert "https://example.pages.dev/oferta/ok-sync" in preview
     assert "Ver oferta no site" in preview
+
+
+CART_URL = (
+    "https://www.mercadolivre.com.br/gz/cart/v2/shared-cart?key=abc123"
+)
+
+
+@pytest.mark.asyncio
+async def test_shared_cart_shows_unsupported_message(bot: TelegramDealsBot):
+    bot.router.resolve_shared_cart = AsyncMock(
+        side_effect=SharedCartNotSupportedError("not supported")
+    )
+    bot.router.resolve = AsyncMock()
+
+    update = MagicMock()
+    update.message.reply_chat_action = AsyncMock()
+    update.message.reply_text = AsyncMock()
+
+    result = await bot._process_url(update, CART_URL, publish=False)
+
+    assert result is None
+    bot.router.resolve.assert_not_awaited()
+    bot.router.resolve_shared_cart.assert_awaited_once_with(CART_URL)
+    assert update.message.reply_text.await_count == 1
+    message = update.message.reply_text.await_args.args[0]
+    assert "não pode ser processado automaticamente" in message
+    assert "envie aqui um por um" in message
+
+
+@pytest.mark.asyncio
+async def test_shared_cart_empty_shows_specific_message(bot: TelegramDealsBot):
+    bot.router.resolve_shared_cart = AsyncMock(return_value=[])
+
+    update = MagicMock()
+    update.message.reply_chat_action = AsyncMock()
+    update.message.reply_text = AsyncMock()
+
+    result = await bot._process_url(update, CART_URL, publish=False)
+
+    assert result is None
+    assert update.message.reply_text.await_count == 1
+    assert "Carrinho vazio ou link expirado" in update.message.reply_text.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_cmd_post_shared_cart_shows_unsupported_message(bot: TelegramDealsBot):
+    bot.router.resolve_shared_cart = AsyncMock(
+        side_effect=SharedCartNotSupportedError("not supported")
+    )
+
+    update = MagicMock()
+    update.effective_user.username = "admin_user"
+    update.message.reply_chat_action = AsyncMock()
+    update.message.reply_text = AsyncMock()
+
+    context = MagicMock()
+    context.args = [CART_URL]
+
+    mock_app = MagicMock()
+    bot.application = mock_app
+
+    with patch.object(bot, "post_deal", AsyncMock()) as post_mock:
+        await bot.cmd_post(update, context)
+
+    post_mock.assert_not_awaited()
+    assert update.message.reply_text.await_count == 1
+    assert "não pode ser processado automaticamente" in update.message.reply_text.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_single_product_still_uses_resolve(bot: TelegramDealsBot):
+    deal = _make_deal(site_synced=False, slug="single-product")
+    bot.router.resolve = AsyncMock(return_value=deal)
+    bot.router.resolve_shared_cart = AsyncMock()
+
+    update = MagicMock()
+    update.message.reply_chat_action = AsyncMock()
+    update.message.reply_text = AsyncMock()
+
+    await bot._process_url(update, "https://shopee.com.br/product/1", publish=False)
+
+    bot.router.resolve.assert_awaited_once()
+    bot.router.resolve_shared_cart.assert_not_awaited()

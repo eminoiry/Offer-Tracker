@@ -23,6 +23,12 @@ logger = logging.getLogger(__name__)
 
 SESSION_EXPIRY_NOTIFICATION_COOLDOWN = timedelta(minutes=30)
 ML_PRODUCT_PATH_RE = re.compile(r"/(?:p|up)/MLB", re.IGNORECASE)
+ML_SHARED_CART_PATH_RE = re.compile(r"/gz/cart/.*shared-cart", re.IGNORECASE)
+ML_MLB_ID_IN_PATH_RE = re.compile(r"/(?:p|up)/(MLB[^/?#]+)", re.IGNORECASE)
+ML_MLB_ID_RE = re.compile(r"MLB\d+", re.IGNORECASE)
+ML_CART_QUERY_PARAMS = frozenset(
+    {"sid", "pdp_filters", "wid", "tracking_id", "reco_id", "source", "reco_backend"}
+)
 ML_CREATE_LINK_URL = (
     "https://www.mercadolivre.com.br/affiliate-program/api/v2/affiliates/createLink"
 )
@@ -42,6 +48,10 @@ ML_BLOCKED_TEXT_PATTERNS = (
 
 _ml_scrape_semaphore: asyncio.Semaphore | None = None
 _ml_scrape_semaphore_limit: int | None = None
+
+
+class SharedCartNotSupportedError(RuntimeError):
+    """Raised when automatic shared-cart extraction is disabled."""
 
 
 def _get_ml_scrape_semaphore(settings: Settings) -> asyncio.Semaphore:
@@ -73,6 +83,147 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
         async with _get_ml_scrape_semaphore(self.settings):
             return await self._get_deal_info_unlocked(url)
 
+    async def get_deals_from_shared_cart(self, url: str) -> list[DealData]:
+        """Shared-cart automation is disabled — items live in a JS modal, not static HTML."""
+        clean_cart_url = self._clean_ml_scrape_url(url)
+        if not self._is_shared_cart_url(clean_cart_url):
+            raise ValueError(f"Not a Mercado Livre shared cart URL: {clean_cart_url}")
+
+        event_bus.log(
+            "ML shared cart: automatic extraction disabled (modal-only UI)",
+            level=LogLevel.WARNING,
+            source="mercadolivre",
+        )
+        raise SharedCartNotSupportedError(
+            "Mercado Livre shared-cart cannot be processed automatically"
+        )
+
+    async def _fetch_shared_cart_product_urls_http(self, cart_url: str) -> list[str]:
+        """GET shared-cart page and return normalized product URLs."""
+        session_path = self.settings.mercadolivre_session_path
+        if not session_path.exists():
+            event_bus.log(
+                "ML shared cart HTTP skipped: no session file",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return []
+
+        cookies = self._load_ml_session_cookies(session_path)
+        if not cookies:
+            event_bus.log(
+                "ML shared cart HTTP skipped: no mercadolivre.com.br cookies",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return []
+
+        headers = {
+            "User-Agent": _USER_AGENT,
+            "Accept-Language": "pt-BR,pt;q=0.9",
+            "Accept": "text/html,application/xhtml+xml",
+        }
+
+        try:
+            async with httpx.AsyncClient(
+                timeout=HTTP_API_TIMEOUT,
+                follow_redirects=True,
+            ) as client:
+                response = await client.get(cart_url, cookies=cookies, headers=headers)
+        except httpx.TimeoutException:
+            event_bus.log(
+                "ML shared cart HTTP timed out",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return []
+        except httpx.HTTPError as exc:
+            logger.warning("ML shared cart HTTP error for url=%s: %s", cart_url, exc)
+            event_bus.log(
+                "ML shared cart HTTP network error",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return []
+        except Exception:
+            logger.exception("ML shared cart HTTP unexpected error for url=%s", cart_url)
+            event_bus.log(
+                "ML shared cart HTTP failed",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return []
+
+        if response.status_code != 200:
+            event_bus.log(
+                f"ML shared cart HTTP {response.status_code}",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return []
+
+        return self._extract_all_product_urls_from_html(response.text, str(response.url))
+
+    async def _fetch_shared_cart_product_urls_playwright(self, cart_url: str) -> list[str]:
+        """Open shared-cart in Playwright and collect product links from the DOM."""
+        if not self.settings.mercadolivre_session_path.exists():
+            event_bus.log(
+                "ML shared cart Playwright skipped: no session file",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+            return []
+
+        product_urls: list[str] = []
+        seen_keys: set[str] = set()
+
+        async with ml_browser_page(self.settings) as (page, _ctx, _session_ok):
+            await page.goto(
+                cart_url,
+                timeout=self.settings.scraper_timeout_ms,
+                wait_until="domcontentloaded",
+            )
+            await page.wait_for_timeout(3000)
+
+            if await self._is_access_blocked_page(page):
+                event_bus.log(
+                    "ML shared cart Playwright landed on blocked page",
+                    level=LogLevel.WARNING,
+                    source="mercadolivre",
+                )
+                return []
+
+            for selector in ('a[href*="/p/MLB"]', 'a[href*="/up/MLB"]'):
+                locator = page.locator(selector)
+                count = await locator.count()
+                for index in range(count):
+                    href = await locator.nth(index).get_attribute("href")
+                    if not href:
+                        continue
+                    resolved = urljoin(page.url, unescape(href.strip()))
+                    if not self._is_ml_product_path(resolved):
+                        continue
+                    normalized = self._normalize_ml_product_url(resolved)
+                    dedupe_key = self._product_dedupe_key(normalized)
+                    if dedupe_key is None or dedupe_key in seen_keys:
+                        continue
+                    seen_keys.add(dedupe_key)
+                    product_urls.append(normalized)
+
+        if product_urls:
+            event_bus.log(
+                f"ML shared cart: {len(product_urls)} product(s) extracted via Playwright",
+                source="mercadolivre",
+            )
+        else:
+            event_bus.log(
+                "ML shared cart Playwright found no product links",
+                level=LogLevel.WARNING,
+                source="mercadolivre",
+            )
+
+        return product_urls
+
     async def _get_deal_info_unlocked(self, url: str) -> DealData:
         event_bus.state.active_scraping_jobs += 1
         has_session = self.settings.mercadolivre_session_path.exists()
@@ -81,6 +232,8 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
         canonical_url = (
             await self._resolve_canonical_product_url_via_http(clean_url) or clean_url
         )
+        if self._is_ml_product_path(canonical_url):
+            canonical_url = self._normalize_ml_product_url(canonical_url)
 
         event_bus.log(
             f"Scraping ML: {clean_url} (session={'active' if has_session else 'none'})",
@@ -124,6 +277,17 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
                         source="mercadolivre",
                     )
                     return deal
+
+            if not metadata_from_http and self._is_ml_product_path(canonical_url):
+                affiliate_url = await self._create_affiliate_link_via_api(
+                    canonical_url
+                )
+                if affiliate_url:
+                    return self._return_create_link_only_deal(
+                        affiliate_url=affiliate_url,
+                        canonical_url=canonical_url,
+                        source_url=url,
+                    )
 
             async with ml_browser_page(self.settings) as (page, _ctx, session_ok):
                 if not metadata_from_http:
@@ -266,6 +430,77 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
             marketplace=self.name,
             source_type=source_type,
         )
+
+    def _degraded_review_title(self, product_url: str) -> str:
+        match = ML_MLB_ID_IN_PATH_RE.search(product_url)
+        if match:
+            return f"Produto {match.group(1)} (revisar título/preço)"
+        return "Produto Mercado Livre (revisar título/preço)"
+
+    def _return_create_link_only_deal(
+        self,
+        *,
+        affiliate_url: str,
+        canonical_url: str,
+        source_url: str,
+    ) -> DealData:
+        """Metadata/captcha blocked HTML scrape but createLink still works."""
+        title = self._degraded_review_title(canonical_url)
+        event_bus.state.ml_session_active = True
+        event_bus.state.ml_pending_manual_review += 1
+        event_bus.state.success_count += 1
+        event_bus.log(
+            f"ML createLink-only (metadata blocked): {title}",
+            level=LogLevel.WARNING,
+            source="mercadolivre",
+        )
+        self._notify_metadata_blocked_create_link_only(canonical_url, affiliate_url)
+        return self._build_deal(
+            title=title,
+            price=0.0,
+            original_price=None,
+            image_url=None,
+            affiliate_url=affiliate_url,
+            source_url=source_url,
+            source_type=SourceType.SCRAPER_MANUAL_REVIEW,
+        )
+
+    def _notify_metadata_blocked_create_link_only(
+        self, product_url: str, affiliate_url: str
+    ) -> None:
+        now = datetime.now(timezone.utc)
+        last_warning = event_bus.state.ml_metadata_blocked_warning_at
+        if last_warning and (now - last_warning) < SESSION_EXPIRY_NOTIFICATION_COOLDOWN:
+            event_bus.log(
+                "ML metadata-blocked notification suppressed (cooldown active)",
+                level=LogLevel.INFO,
+                source="mercadolivre",
+            )
+            return
+
+        event_bus.state.ml_metadata_blocked_warning_at = now
+        event_bus.log(
+            "Notifying admins about ML offer needing manual review",
+            level=LogLevel.WARNING,
+            source="mercadolivre",
+        )
+        try:
+            import notifications
+
+            notifications.send_admin_notification(
+                "⚠️ Oferta ML incompleta (metadata bloqueada por captcha)\n\n"
+                "O link afiliado foi gerado via createLink, mas título/preço "
+                "não puderam ser extraídos.\n"
+                "Revise a oferta no dashboard antes de publicar na grade.\n\n"
+                f"Produto: {product_url}\n"
+                f"Afiliado: {affiliate_url}"
+            )
+        except Exception as exc:
+            event_bus.log(
+                f"Failed to send ML manual-review notification: {exc}",
+                level=LogLevel.ERROR,
+                source="mercadolivre",
+            )
 
     async def _fetch_metadata(self, url: str) -> dict | None:
         """Fetch product metadata via session HTTP (GET product page + parse og/meta)."""
@@ -544,8 +779,65 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
         return fallback
 
     @staticmethod
-    def _extract_product_url_from_html(html: str, base_url: str) -> str | None:
-        """Parse product /p/MLB or /up/MLB URL from affiliate landing or social page HTML."""
+    def _is_shared_cart_url(url: str) -> bool:
+        """True for Mercado Livre shared shopping cart links."""
+        path = urlparse(url).path
+        return bool(ML_SHARED_CART_PATH_RE.search(path))
+
+    @staticmethod
+    def _product_dedupe_key(url: str) -> str | None:
+        """Stable MLB identifier for deduplicating product URLs from cart HTML."""
+        parsed = urlparse(url)
+        path_match = ML_MLB_ID_IN_PATH_RE.search(parsed.path)
+        if path_match:
+            return path_match.group(1).upper()
+
+        params = parse_qs(parsed.query, keep_blank_values=True)
+        for key in ("item_id", "wid"):
+            values = params.get(key)
+            if not values:
+                continue
+            match = ML_MLB_ID_RE.search(unescape(values[0]))
+            if match:
+                return match.group(0).upper()
+
+        match = ML_MLB_ID_RE.search(parsed.path)
+        return match.group(0).upper() if match else None
+
+    @staticmethod
+    def _normalize_ml_product_url(url: str) -> str:
+        """Strip cart-context query params so metadata/createLink use a clean product URL."""
+        cleaned = MercadoLivreAdapter._clean_ml_scrape_url(url)
+        if not MercadoLivreAdapter._is_ml_product_path(cleaned):
+            return cleaned
+
+        parsed = urlparse(cleaned)
+        params = parse_qs(parsed.query, keep_blank_values=True)
+        filtered = {
+            key: values
+            for key, values in params.items()
+            if key.lower() not in ML_CART_QUERY_PARAMS
+        }
+        new_query = urlencode(filtered, doseq=True) if filtered else ""
+        return urlunparse(parsed._replace(query=new_query, fragment=""))
+
+    @staticmethod
+    def _extract_all_product_urls_from_html(html: str, base_url: str) -> list[str]:
+        """Parse all product /p/MLB and /up/MLB URLs from cart or landing page HTML."""
+        seen_keys: set[str] = set()
+        results: list[str] = []
+
+        def add_url(raw_href: str) -> None:
+            resolved = urljoin(base_url, unescape(raw_href.strip()))
+            if not MercadoLivreAdapter._is_ml_product_path(resolved):
+                return
+            normalized = MercadoLivreAdapter._normalize_ml_product_url(resolved)
+            dedupe_key = MercadoLivreAdapter._product_dedupe_key(normalized)
+            if dedupe_key is None or dedupe_key in seen_keys:
+                return
+            seen_keys.add(dedupe_key)
+            results.append(normalized)
+
         goto_patterns = (
             r'<a[^>]+href="([^"]+)"[^>]*>\s*Ir para o produto',
             r'<a[^>]+href="([^"]+)"[^>]*>\s*Ir para produto',
@@ -553,35 +845,47 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
             r'href="([^"]+)"[^>]*>\s*Ir para produto',
         )
         for pattern in goto_patterns:
-            match = re.search(pattern, html, re.IGNORECASE)
-            if match:
-                resolved = urljoin(base_url, unescape(match.group(1).strip()))
-                if MercadoLivreAdapter._is_ml_product_path(resolved):
-                    return resolved
+            for match in re.finditer(pattern, html, re.IGNORECASE):
+                add_url(match.group(1))
 
         for match in re.finditer(
             r'href="([^"]*/(?:p|up)/MLB[^"]*)"', html, re.IGNORECASE
         ):
-            resolved = urljoin(base_url, unescape(match.group(1).strip()))
-            if MercadoLivreAdapter._is_ml_product_path(resolved):
-                return resolved
+            add_url(match.group(1))
 
         canonical_patterns = (
             r'<link[^>]+rel="canonical"[^>]+href="([^"]+)"',
             r'<link[^>]+href="([^"]+)"[^>]+rel="canonical"',
         )
         for pattern in canonical_patterns:
-            match = re.search(pattern, html, re.IGNORECASE)
-            if match:
-                resolved = urljoin(base_url, unescape(match.group(1).strip()))
-                if MercadoLivreAdapter._is_ml_product_path(resolved):
-                    return resolved
+            for match in re.finditer(pattern, html, re.IGNORECASE):
+                add_url(match.group(1))
 
-        return None
+        for match in re.finditer(
+            r'"(?:item_id|id)"\s*:\s*"(MLB\d+)"', html, re.IGNORECASE
+        ):
+            item_id = match.group(1).upper()
+            if item_id in seen_keys:
+                continue
+            add_url(f"https://www.mercadolivre.com.br/p/{item_id}")
+
+        return results
+
+    @staticmethod
+    def _extract_product_url_from_html(html: str, base_url: str) -> str | None:
+        """Parse product /p/MLB or /up/MLB URL from affiliate landing or social page HTML."""
+        urls = MercadoLivreAdapter._extract_all_product_urls_from_html(html, base_url)
+        return urls[0] if urls else None
 
     async def _resolve_canonical_product_url_via_http(self, url: str) -> str | None:
         """Resolve /p/MLB product URL from social or affiliate landing pages via HTTP."""
         clean_url = self._clean_ml_scrape_url(url)
+        if self._is_shared_cart_url(clean_url):
+            event_bus.log(
+                "ML canonical URL resolve skipped: shared cart URL",
+                source="mercadolivre",
+            )
+            return None
         if self._is_ml_product_path(clean_url):
             return clean_url
 
@@ -870,7 +1174,8 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
             notifications.send_admin_notification(
                 "⚠️ Sessão do Mercado Livre expirada!\n\n"
                 "O scraper não consegue extrair links de afiliado.\n"
-                "Execute `python scripts/ml_login.py` para reautenticar."
+                "Execute `python scripts/ml_login.py` e envie com "
+                "`python scripts/push_ml_session.py` (homelab)."
             )
         except Exception as exc:
             event_bus.log(

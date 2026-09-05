@@ -56,6 +56,12 @@ class Settings(BaseSettings):
     site_sync_token: SecretStr = Field(default=SecretStr(""))
     site_base_url: str = ""
 
+    # ML session push to homelab (scripts/push_ml_session.py — dev machine only)
+    ml_server_host: str = ""
+    ml_server_user: str = ""
+    ml_server_data_path: str = ""
+    ml_server_compose_dir: str = ""
+
     @property
     def proxy_list(self) -> list[str]:
         if not self.scraper_proxies:

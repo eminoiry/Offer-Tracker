@@ -8,6 +8,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ParseMode
 from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 
+from adapters.mercadolivre import MercadoLivreAdapter, SharedCartNotSupportedError
 from config import Settings
 from core.models import DealData
 from core.monitor import LogLevel, event_bus
@@ -95,10 +96,16 @@ class TelegramDealsBot:
         if match:
             await self._process_url(update, match.group(0), publish=False)
 
+    @staticmethod
+    def _is_shared_cart_url(url: str) -> bool:
+        return MercadoLivreAdapter._is_shared_cart_url(url)
+
     async def _process_url(
         self, update: Update, url: str, *, publish: bool = True
     ) -> DealData | None:
         await update.message.reply_chat_action("typing")
+        if self._is_shared_cart_url(url):
+            return await self._process_shared_cart_url(update, url, publish=publish)
         try:
             deal = await self.router.resolve(url)
             public_url = self._deal_public_url(deal)
@@ -117,6 +124,57 @@ class TelegramDealsBot:
                 parse_mode=ParseMode.HTML,
             )
             return None
+
+    _SHARED_CART_UNSUPPORTED_MESSAGE = (
+        "Carrinho compartilhado do <b>Mercado Livre</b> não pode ser processado "
+        "automaticamente.\n"
+        "Abra o link no navegador, copie o link de cada produto e envie aqui um por um."
+    )
+
+    async def _process_shared_cart_url(
+        self, update: Update, url: str, *, publish: bool = True
+    ) -> DealData | None:
+        try:
+            deals = await self.router.resolve_shared_cart(url)
+        except SharedCartNotSupportedError:
+            await update.message.reply_text(
+                self._SHARED_CART_UNSUPPORTED_MESSAGE,
+                parse_mode=ParseMode.HTML,
+            )
+            return None
+        except Exception as exc:
+            event_bus.log(str(exc), level=LogLevel.ERROR, source="telegram")
+            await update.message.reply_text(
+                "Carrinho vazio ou link expirado.",
+                parse_mode=ParseMode.HTML,
+            )
+            return None
+
+        if not deals:
+            await update.message.reply_text(
+                "Carrinho vazio ou link expirado.",
+                parse_mode=ParseMode.HTML,
+            )
+            return None
+
+        if len(deals) > 1:
+            await update.message.reply_text(
+                f"Carrinho com {len(deals)} produtos — processando...",
+            )
+
+        last_deal: DealData | None = None
+        for deal in deals:
+            public_url = self._deal_public_url(deal)
+            if publish and self.settings.telegram_deals_channel_id:
+                await self.post_deal(deal, public_url=public_url)
+            await update.message.reply_text(
+                self._format_deal_preview(deal, public_url),
+                parse_mode=ParseMode.HTML,
+                disable_web_page_preview=False,
+            )
+            last_deal = deal
+
+        return last_deal
 
     async def post_deal(self, deal: DealData, public_url: str | None = None) -> None:
         if not self.application:
@@ -165,7 +223,12 @@ class TelegramDealsBot:
         marketplace_name = "Shopee" if deal.marketplace == "shopee" else "Mercado Livre"
         discount = f" ({deal.discount_percent:.0f}% off)" if deal.discount_percent else ""
         uses_site_url = public_url != deal.affiliate_url
-        if uses_site_url:
+        if deal.needs_manual_review:
+            link_label = "Ver oferta no site" if uses_site_url else "Link afiliado"
+            review_note = (
+                "\n<i>⚠️ Título/preço precisam de revisão manual no dashboard.</i>"
+            )
+        elif uses_site_url:
             link_label = "Ver oferta no site"
             review_note = (
                 "\n<i>O link da oferta já funciona.</i>"

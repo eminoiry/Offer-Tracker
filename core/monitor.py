@@ -38,6 +38,7 @@ class MonitorState:
     ml_session_active: bool = False
     ml_pending_manual_review: int = 0
     ml_session_expires_warning_at: datetime | None = None
+    ml_metadata_blocked_warning_at: datetime | None = None
     logs: deque[LogEvent] = field(default_factory=lambda: deque(maxlen=200))
 
     def to_dict(self) -> dict:

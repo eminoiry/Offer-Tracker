@@ -9,9 +9,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from adapters.mercadolivre import MercadoLivreAdapter
+from adapters.mercadolivre import MercadoLivreAdapter, SharedCartNotSupportedError
 from config import Settings
-from core.models import SourceType
+from core.models import DealData, SourceType
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
@@ -24,13 +24,21 @@ class _MockLocator:
     """Simulates a Playwright Locator with .count(), .inner_text(), .get_attribute()."""
 
     def __init__(self, text: str | None = None, attrs: dict[str, str] | None = None,
-                 count: int = 1) -> None:
+                 count: int = 1, children: list[_MockLocator] | None = None) -> None:
         self._text = text
         self._attrs = attrs or {}
-        self._count = count
+        self._children = children
+        self._count = len(children) if children is not None else count
 
     @property
     def first(self) -> _MockLocator:
+        return self
+
+    def nth(self, index: int) -> _MockLocator:
+        if self._children is not None:
+            if 0 <= index < len(self._children):
+                return self._children[index]
+            return _MockLocator(count=0)
         return self
 
     async def count(self) -> int:
@@ -771,6 +779,48 @@ class TestGetDealInfoHttpFastPath:
         assert deal.source_type == SourceType.SCRAPER
 
     @pytest.mark.asyncio
+    async def test_strips_cart_params_before_fetch_metadata(self, adapter):
+        dirty_canonical = (
+            "https://www.mercadolivre.com.br/p/MLB23522775"
+            "?pdp_filters=item_id%3AMLB6677103310&sid=cart"
+        )
+        clean_canonical = "https://www.mercadolivre.com.br/p/MLB23522775"
+        http_metadata = {
+            "title": "Produto via HTTP",
+            "price": 50.0,
+            "original_price": None,
+            "image_url": "https://img.test/http.webp",
+            "available": True,
+        }
+
+        with (
+            patch.object(
+                adapter,
+                "_resolve_canonical_product_url_via_http",
+                new_callable=AsyncMock,
+                return_value=dirty_canonical,
+            ),
+            patch.object(
+                adapter,
+                "_fetch_metadata",
+                new_callable=AsyncMock,
+                return_value=http_metadata,
+            ) as mock_fetch,
+            patch.object(
+                adapter,
+                "_create_affiliate_link_via_api",
+                new_callable=AsyncMock,
+                return_value="https://meli.la/fastpath",
+            ),
+            patch("adapters.mercadolivre.ml_browser_page") as mock_browser,
+        ):
+            mock_ctx = AsyncMock()
+            mock_browser.return_value = mock_ctx
+            await adapter.get_deal_info(dirty_canonical)
+
+        mock_fetch.assert_called_once_with(clean_canonical)
+
+    @pytest.mark.asyncio
     async def test_http_metadata_with_meli_la_fallback_calls_page_goto(self, adapter):
         mock_ctx = AsyncMock()
         tracking_page = _GotoTrackingPage(
@@ -816,6 +866,83 @@ class TestGetDealInfoHttpFastPath:
         assert tracking_page.goto_called is True
         assert deal.affiliate_url == "https://meli.la/playwright"
         assert deal.source_type == SourceType.SCRAPER
+
+
+class TestCreateLinkOnlyDegradedPath:
+    @pytest.mark.asyncio
+    async def test_metadata_blocked_create_link_only_skips_playwright(self, adapter):
+        mock_ctx = AsyncMock()
+        mock_ctx.__aenter__ = AsyncMock()
+        mock_ctx.__aexit__ = AsyncMock(return_value=False)
+        product_url = "https://www.mercadolivre.com.br/p/MLB23522775"
+
+        with (
+            patch.object(
+                adapter,
+                "_fetch_metadata",
+                new_callable=AsyncMock,
+                return_value=None,
+            ),
+            patch.object(
+                adapter,
+                "_create_affiliate_link_via_api",
+                new_callable=AsyncMock,
+                return_value="https://meli.la/degraded",
+            ) as mock_create_link,
+            patch("adapters.mercadolivre.ml_browser_page", return_value=mock_ctx),
+            patch.object(
+                adapter,
+                "_notify_metadata_blocked_create_link_only",
+            ) as mock_notify,
+        ):
+            deal = await adapter.get_deal_info(product_url)
+
+        mock_create_link.assert_awaited_once_with(product_url)
+        mock_ctx.__aenter__.assert_not_called()
+        mock_notify.assert_called_once()
+        assert deal.affiliate_url == "https://meli.la/degraded"
+        assert deal.source_type == SourceType.SCRAPER_MANUAL_REVIEW
+        assert deal.needs_manual_review is True
+        assert "MLB23522775" in deal.title
+        assert deal.price == 0.0
+
+    @pytest.mark.asyncio
+    async def test_falls_through_to_playwright_when_create_link_also_fails(self, adapter):
+        mock_ctx = AsyncMock()
+        tracking_page = _GotoTrackingPage(
+            url="https://www.mercadolivre.com.br/p/MLB23522775",
+            locators=_product_page_locators(),
+        )
+        mock_ctx.__aenter__ = AsyncMock(return_value=(tracking_page, mock_ctx, True))
+        mock_ctx.__aexit__ = AsyncMock(return_value=False)
+
+        with (
+            patch.object(
+                adapter,
+                "_fetch_metadata",
+                new_callable=AsyncMock,
+                return_value=None,
+            ),
+            patch.object(
+                adapter,
+                "_create_affiliate_link_via_api",
+                new_callable=AsyncMock,
+                return_value=None,
+            ),
+            patch.object(
+                adapter,
+                "_extract_meli_la_via_api",
+                new_callable=AsyncMock,
+                return_value="https://meli.la/playwright",
+            ),
+            patch("adapters.mercadolivre.ml_browser_page", return_value=mock_ctx),
+        ):
+            deal = await adapter.get_deal_info(
+                "https://www.mercadolivre.com.br/p/MLB23522775"
+            )
+
+        assert tracking_page.goto_called is True
+        assert deal.affiliate_url == "https://meli.la/playwright"
 
 
 # ===========================================================================
@@ -999,6 +1126,9 @@ class TestExtractUpProductUrl:
             "https://www.mercadolivre.com.br/ngf5-pomada/up/MLBU2335372702"
             "?pdp_filters=item_id%3AMLB3738735252"
         )
+        clean_canonical = (
+            "https://www.mercadolivre.com.br/ngf5-pomada/up/MLBU2335372702"
+        )
         api_metadata = {
             "title": "Ngf-5 Pomada",
             "price": 50.25,
@@ -1031,9 +1161,108 @@ class TestExtractUpProductUrl:
         ):
             deal = await adapter.get_deal_info(social_url)
 
-        mock_fetch.assert_called_once_with(canonical)
-        mock_create.assert_called_once_with(canonical)
+        mock_fetch.assert_called_once_with(clean_canonical)
+        mock_create.assert_called_once_with(clean_canonical)
         mock_ctx.__aenter__.assert_not_called()
         assert deal.price == 50.25
         assert deal.affiliate_url == "https://meli.la/myaffiliate"
         assert deal.source_type == SourceType.SCRAPER
+
+
+# ===========================================================================
+# 13. Shared cart URL helpers (Task 12-1)
+# ===========================================================================
+
+class TestSharedCartUrlHelpers:
+    def test_is_shared_cart_url(self, adapter):
+        cart = (
+            "https://www.mercadolivre.com.br/gz/cart/v2/shared-cart"
+            "?key=79b8f4dd7c9bb6696ec7004048e0b02272d2f5574be908dd5dfe750d591021b4"
+        )
+        assert adapter._is_shared_cart_url(cart) is True
+        assert adapter._is_shared_cart_url(
+            "https://www.mercadolivre.com.br/social/matlopes1"
+        ) is False
+        assert adapter._is_shared_cart_url(
+            "https://www.mercadolivre.com.br/produto/p/MLB123"
+        ) is False
+
+    def test_normalize_ml_product_url_strips_cart_params(self, adapter):
+        dirty = (
+            "https://www.mercadolivre.com.br/p/MLB14683167"
+            "?pdp_filters=item_id%3AMLB7265525104&sid=cart&wid=MLB7265525104"
+        )
+        clean = adapter._normalize_ml_product_url(dirty)
+        assert clean == "https://www.mercadolivre.com.br/p/MLB14683167"
+        assert "sid=cart" not in clean
+        assert "pdp_filters" not in clean
+
+    def test_extract_all_product_urls_from_shared_cart_fixture(self, adapter):
+        html = (FIXTURES_DIR / "ml_shared_cart.html").read_text(encoding="utf-8")
+        base = (
+            "https://www.mercadolivre.com.br/gz/cart/v2/shared-cart"
+            "?key=abc123"
+        )
+        urls = adapter._extract_all_product_urls_from_html(html, base)
+        assert len(urls) == 4
+        assert all("sid=cart" not in url for url in urls)
+        assert all("pdp_filters" not in url for url in urls)
+        assert "https://www.mercadolivre.com.br/produto-a/p/MLB11111111" in urls
+        assert "https://www.mercadolivre.com.br/produto-b/p/MLB22222222" in urls
+        assert (
+            "https://www.mercadolivre.com.br/ngf5-pomada/up/MLBU2335372702" in urls
+        )
+        assert "https://www.mercadolivre.com.br/p/MLB44444444" in urls
+
+    def test_extract_product_url_from_html_still_returns_first(self, adapter):
+        html = (FIXTURES_DIR / "ml_shared_cart.html").read_text(encoding="utf-8")
+        base = "https://www.mercadolivre.com.br/gz/cart/v2/shared-cart?key=abc"
+        result = adapter._extract_product_url_from_html(html, base)
+        assert result == "https://www.mercadolivre.com.br/produto-a/p/MLB11111111"
+
+
+class TestResolveCanonicalSkipsSharedCart:
+    @pytest.mark.asyncio
+    async def test_shared_cart_returns_none_without_http(self, adapter_with_session):
+        cart_url = (
+            "https://www.mercadolivre.com.br/gz/cart/v2/shared-cart"
+            "?key=79b8f4dd7c9bb6696ec7004048e0b02272d2f5574be908dd5dfe750d591021b4"
+        )
+        with patch("adapters.mercadolivre.httpx.AsyncClient") as mock_cls:
+            result = await adapter_with_session._resolve_canonical_product_url_via_http(
+                cart_url
+            )
+            mock_cls.assert_not_called()
+        assert result is None
+
+
+# ===========================================================================
+# 14. Shared cart orchestration (Task 12-2, disabled Task 12-6)
+# ===========================================================================
+
+class TestGetDealsFromSharedCart:
+    @pytest.mark.asyncio
+    async def test_raises_not_supported_without_http_or_playwright(
+        self, adapter_with_session
+    ):
+        cart_url = (
+            "https://www.mercadolivre.com.br/gz/cart/v2/shared-cart?key=abc123"
+        )
+
+        with (
+            patch(
+                "adapters.mercadolivre.httpx.AsyncClient",
+            ) as mock_client_cls,
+            patch("adapters.mercadolivre.ml_browser_page") as mock_browser,
+            patch.object(
+                adapter_with_session,
+                "get_deal_info",
+                new_callable=AsyncMock,
+            ) as mock_get,
+        ):
+            with pytest.raises(SharedCartNotSupportedError):
+                await adapter_with_session.get_deals_from_shared_cart(cart_url)
+
+        mock_client_cls.assert_not_called()
+        mock_browser.assert_not_called()
+        mock_get.assert_not_called()

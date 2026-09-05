@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>Carrinho de compras</title>
+</head>
+<body>
+  <h1>Carrinho compartilhado</h1>
+  <div class="cart-items">
+    <a href="https://www.mercadolivre.com.br/produto-a/p/MLB11111111?sid=cart&amp;pdp_filters=item_id%3AMLB11111111">Produto A</a>
+    <a href="https://www.mercadolivre.com.br/produto-b/p/MLB22222222?sid=cart">Produto B</a>
+    <a href="https://www.mercadolivre.com.br/ngf5-pomada/up/MLBU2335372702?pdp_filters=item_id%3AMLB33333333&amp;sid=cart">Produto C</a>
+    <!-- duplicate href for dedupe test -->
+    <a href="/produto-a/p/MLB11111111?sid=cart">Produto A dup</a>
+  </div>
+  <script type="application/json" id="preloaded_state">
+    {"items":[{"item_id":"MLB44444444","title":"Produto D"}]}
+  </script>
+</body>
+</html>

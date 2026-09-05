@@ -96,7 +96,8 @@
           {% if not settings.mercadolivre_session_active %}
           <li class="mt-2 rounded-lg bg-amber-950 border border-amber-800 px-3 py-2 text-xs text-amber-300">
             Sessao ML nao encontrada. Links de afiliado cairao no fallback.
-            Rode <code>python scripts/ml_login.py</code> para autenticar.
+            Rode <code>python scripts/ml_login.py</code> e
+            <code>python scripts/push_ml_session.py</code> (homelab).
           </li>
           {% endif %}
           <li class="flex justify-between border-t border-slate-800 pt-2">
