@@ -67,7 +67,8 @@ Offer-Tracker/
 |   +-- push_ml_session.py          # Envia ml_session.json da dev pro TV box via SSH
 |   +-- test_adapters.py            # Smoke test dos adapters (manual)
 |
-+-- tests/                          # 254 testes offline (pytest)
++-- search_filters.example.json     # Modelo de keywords/thresholds do scheduler Shopee
++-- tests/                          # 288 testes offline (pytest)
 |   +-- fixtures/                   # HTML fixtures anonimizados para testes do ML
 |   |   +-- ml_product.html         # Snapshot de pagina de produto ML
 |   |   +-- ml_login.html           # Snapshot de pagina de login ML
@@ -339,6 +340,21 @@ python scripts/ml_debug.py --url "https://www.mercadolivre.com.br/p/MLB..."
 python scripts/ml_debug.py --url "..." --save-session
 ```
 
+### 3b. Scheduler Shopee (busca automatica na grade)
+
+```bash
+# Copie e edite termos de busca em diversity.groups, filtros BR etc. (data/ no .gitignore):
+cp search_filters.example.json data/search_filters.json
+
+# (Opcional) Probe v4 — homelab retorna 403; manter prefer_v4_api: false no JSON:
+# python scripts/shopee_domestic_probe.py --keyword creatina
+
+# Disparo manual (admin no Telegram):
+/buscar_agora
+
+# Cron automatico no startup: 9h, 15h e 21h (America/Sao_Paulo)
+```
+
 ### 4. Iniciar
 
 ```bash
@@ -369,6 +385,7 @@ Na primeira execucao, o usuario `admin` e criado automaticamente com uma senha a
 | `/start` | Todos | Mensagem de boas-vindas |
 | `/status` | Admin | Status do sistema (conexao, sessao ML, stats) |
 | `/post` | Admin | Forca post de um link especifico |
+| `/buscar_agora` | Admin | Executa busca automatica Shopee e publica na grade |
 | *link qualquer* | Todos | Converte link -> afiliado e posta no canal |
 
 ---
@@ -379,12 +396,13 @@ Na primeira execucao, o usuario `admin` e criado automaticamente com uma senha a
 python -m pytest tests/ -v
 ```
 
-254 testes cobrindo (todos offline, sem rede real):
+288 testes cobrindo (todos offline, sem rede real):
 
 | Arquivo | # | O que testa |
 |---------|---|-------------|
 | `test_config.py` | 5 | Parsing de proxy_list |
-| `test_db.py` | 37 | SQLite init, slugify, insert, publish gate, migracoes |
+| `test_db.py` | 40 | SQLite init, slugify, insert, publish gate, dedup 24h, migracoes |
+| `test_offer_ranking.py` | 20 | Ranking: blocked, BR local, diversidade por grupo |
 | `test_health.py` | 2 | Endpoint `/health` |
 | `test_mercadolivre_adapter.py` | 75 | ML: HTTP fast path, createLink, captcha, shared-cart, degraded path |
 | `test_ml_cli.py` | 11 | Menu ML CLI: builders argv, status, wizard mock |
@@ -392,10 +410,11 @@ python -m pytest tests/ -v
 | `test_push_ml_session.py` | 17 | Validacao e comando SSH do push de sessao |
 | `test_models.py` | 5 | DealData, desconto, SourceType |
 | `test_router.py` | 10 | Domain matching, shared-cart, sync LP |
-| `test_shopee.py` | 8 | Extracao de item ID, dominios |
+| `test_scheduler.py` | 5 | Pipeline scheduler: diversidade, BR, dedup, publish mock |
+| `test_shopee.py` | 12 | Item ID, dominios, search_offers mock GraphQL |
 | `test_site_kv.py` | 4 | Fetch/remove ofertas no KV do site |
 | `test_site_sync.py` | 11 | POST /api/offers, publish gate |
-| `test_telegram_bot.py` | 15 | Bot: preview, post, shared-cart nao suportado |
+| `test_telegram_bot.py` | 17 | Bot: preview, post, /buscar_agora, shared-cart |
 | `test_url_resolver.py` | 18 | Limpeza de params, deteccao de afiliado, extracao de IDs |
 | `test_web_admin.py` | 3 | Shutdown admin-only |
 | `test_web_review.py` | 13 | Review/publish/delete ofertas pendentes |

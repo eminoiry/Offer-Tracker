@@ -1,9 +1,12 @@
 """Tests for Shopee adapter utility methods."""
 
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import pytest
 
 from adapters.shopee import ShopeeAdapter
 from config import Settings
+from pydantic import SecretStr
 
 
 @pytest.fixture
@@ -43,3 +46,173 @@ class TestDomainMatching:
 
     def test_amazon_not_shopee(self, adapter):
         assert not adapter.can_handle("https://www.amazon.com.br/produto")
+
+
+@pytest.fixture
+def credentialed_adapter():
+    return ShopeeAdapter(
+        Settings(
+            shopee_app_id="test-app-id",
+            shopee_app_secret=SecretStr("test-secret"),
+        )
+    )
+
+
+class TestSearchOffers:
+    @pytest.mark.asyncio
+    async def test_search_returns_nodes(self, credentialed_adapter):
+        mock_response = MagicMock()
+        mock_response.raise_for_status = MagicMock()
+        mock_response.json.return_value = {
+            "data": {
+                "productOfferV2": {
+                    "nodes": [
+                        {
+                            "itemId": "111",
+                            "productName": "Fone Bluetooth",
+                            "commissionRate": "0.08",
+                            "priceMin": "99.90",
+                            "productLink": "https://shopee.com.br/fone-i.1.111",
+                            "offerLink": "https://shope.ee/abc",
+                        }
+                    ],
+                    "pageInfo": {"hasNextPage": False},
+                }
+            }
+        }
+
+        mock_client = AsyncMock()
+        mock_client.post = AsyncMock(return_value=mock_response)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+
+        with patch("adapters.shopee.httpx.AsyncClient", return_value=mock_client):
+            results = await credentialed_adapter.search_offers(
+                "fone bluetooth",
+                pages=1,
+                limit_per_page=10,
+            )
+
+        assert len(results) == 1
+        assert results[0]["productName"] == "Fone Bluetooth"
+        assert results[0]["itemId"] == "111"
+
+    @pytest.mark.asyncio
+    async def test_rate_limit_stops_pagination(self, credentialed_adapter):
+        mock_response = MagicMock()
+        mock_response.raise_for_status = MagicMock()
+        mock_response.json.return_value = {
+            "errors": [{"message": "Rate limit exceeded", "extensions": {"code": "10030"}}]
+        }
+
+        mock_client = AsyncMock()
+        mock_client.post = AsyncMock(return_value=mock_response)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+
+        with patch("adapters.shopee.httpx.AsyncClient", return_value=mock_client):
+            results = await credentialed_adapter.search_offers(
+                "creatina",
+                pages=3,
+            )
+
+        assert results == []
+        assert mock_client.post.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_missing_credentials_returns_empty(self):
+        adapter = ShopeeAdapter(
+            Settings(shopee_app_id="", shopee_app_secret=SecretStr(""))
+        )
+        results = await adapter.search_offers("fone")
+        assert results == []
+
+    @pytest.mark.asyncio
+    async def test_empty_keyword_raises(self, credentialed_adapter):
+        with pytest.raises(ValueError, match="keyword"):
+            await credentialed_adapter.search_offers("   ")
+
+
+class TestDomesticFlags:
+    @pytest.mark.asyncio
+    async def test_fetch_domestic_flags_from_pdp(self, credentialed_adapter):
+        mock_response = MagicMock()
+        mock_response.raise_for_status = MagicMock()
+        mock_response.json.return_value = {
+            "data": {
+                "item": {
+                    "cb_option": 0,
+                    "shop_location": "São Paulo",
+                }
+            }
+        }
+
+        mock_client = AsyncMock()
+        mock_client.get = AsyncMock(return_value=mock_response)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+
+        with patch("adapters.shopee.httpx.AsyncClient", return_value=mock_client):
+            flags = await credentialed_adapter.fetch_domestic_flags("10", "20")
+
+        assert flags is not None
+        assert flags.cb_option == 0
+        assert flags.shop_location == "São Paulo"
+        assert flags.source == "v4_pdp"
+
+    @pytest.mark.asyncio
+    async def test_fetch_domestic_flags_cb_one(self, credentialed_adapter):
+        mock_response = MagicMock()
+        mock_response.raise_for_status = MagicMock()
+        mock_response.json.return_value = {
+            "data": {
+                "cb_option": 1,
+                "shop_location": "Overseas",
+            }
+        }
+
+        mock_client = AsyncMock()
+        mock_client.get = AsyncMock(return_value=mock_response)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+
+        with patch("adapters.shopee.httpx.AsyncClient", return_value=mock_client):
+            flags = await credentialed_adapter.fetch_domestic_flags("10", "20")
+
+        assert flags is not None
+        assert flags.cb_option == 1
+        assert flags.source == "v4_pdp"
+
+    @pytest.mark.asyncio
+    async def test_enrich_candidates_domestic_attaches_fields(self, credentialed_adapter):
+        mock_response = MagicMock()
+        mock_response.raise_for_status = MagicMock()
+        mock_response.json.return_value = {
+            "data": {"item": {"cb_option": 0, "shop_location": "Paraná"}}
+        }
+
+        mock_client = AsyncMock()
+        mock_client.get = AsyncMock(return_value=mock_response)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+
+        candidates = [
+            {
+                "shopId": "5",
+                "itemId": "9",
+                "productLink": "https://shopee.com.br/p-i.5.9",
+                "productName": "Fone",
+            }
+        ]
+
+        with (
+            patch("adapters.shopee.httpx.AsyncClient", return_value=mock_client),
+            patch("adapters.shopee.asyncio.sleep", new=AsyncMock()),
+        ):
+            enriched = await credentialed_adapter.enrich_candidates_domestic(
+                candidates,
+                delay_sec=0,
+            )
+
+        assert enriched[0]["cb_option"] == 0
+        assert enriched[0]["shop_location"] == "Paraná"

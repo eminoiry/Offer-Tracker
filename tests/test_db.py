@@ -25,6 +25,7 @@ from core.db import (
     insert_offer,
     init_db,
     mark_offer_published,
+    offer_exists_recent,
     delete_offer,
     delete_all_pending_offers,
     mark_offer_unpublished_by_slug,
@@ -527,3 +528,23 @@ class TestSchemaCompatibility:
         assert "published_at" in cols
         assert db_mod._count_offers_rows(db_mod._get_engine()) == 25
         db_mod.dispose_db()
+
+
+class TestOfferExistsRecent:
+    def test_exact_source_url_match(self):
+        url = "https://shopee.com.br/fone-i.1.12345"
+        insert_offer(_make_deal(source_url=url))
+        assert offer_exists_recent(url, hours=24) is True
+
+    def test_different_url_not_duplicate(self):
+        insert_offer(_make_deal(source_url="https://shopee.com.br/a-i.1.1"))
+        assert offer_exists_recent("https://shopee.com.br/b-i.1.2", hours=24) is False
+
+    def test_item_id_fuzzy_match(self):
+        url = "https://shopee.com.br/produto-i.99.55555"
+        insert_offer(_make_deal(source_url=url))
+        assert offer_exists_recent(
+            "https://shopee.com.br/other-i.1.55555",
+            item_id="55555",
+            hours=24,
+        ) is True

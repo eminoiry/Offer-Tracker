@@ -13,6 +13,7 @@ from config import Settings
 from core.models import DealData
 from core.monitor import LogLevel, event_bus
 from core.router import AffiliateRouter
+from core.scheduler import run_scheduled_search
 
 
 class TelegramDealsBot:
@@ -46,6 +47,7 @@ class TelegramDealsBot:
         app.add_handler(CommandHandler("start", self.cmd_start))
         app.add_handler(CommandHandler("status", self.cmd_status))
         app.add_handler(CommandHandler("post", self.cmd_post))
+        app.add_handler(CommandHandler("buscar_agora", self.cmd_buscar_agora))
         app.add_handler(
             MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_message)
         )
@@ -58,6 +60,7 @@ class TelegramDealsBot:
                 "Offer Tracker Bot (Admin)\n\n"
                 "Envie um link de produto ou use:\n"
                 "/post <url> — publica oferta no canal\n"
+                "/buscar_agora — busca automática Shopee (grade)\n"
                 "/status — status do monitoramento"
             )
         else:
@@ -88,6 +91,28 @@ class TelegramDealsBot:
             await update.message.reply_text("Uso: /post <url>")
             return
         await self._process_url(update, context.args[0])
+
+    async def cmd_buscar_agora(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        if not self._is_admin(update):
+            await update.message.reply_text("Acesso negado.")
+            return
+
+        await update.message.reply_chat_action("typing")
+        await update.message.reply_text("Iniciando busca automática Shopee...")
+        try:
+            result = await run_scheduled_search(self.router)
+            await update.message.reply_text(result.summary_text())
+        except Exception as exc:
+            event_bus.log(
+                f"/buscar_agora failed: {exc}",
+                level=LogLevel.ERROR,
+                source="telegram",
+            )
+            await update.message.reply_text(
+                "Falha ao executar a busca automática. Verifique os logs do dashboard."
+            )
 
     async def handle_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not update.message or not update.message.text:

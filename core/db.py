@@ -7,7 +7,7 @@ import logging
 import re
 import shutil
 import unicodedata
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from sqlalchemy import Boolean, Column, DateTime, Float, Integer, Text, create_engine, text
@@ -382,6 +382,47 @@ def get_offers_pending_review(limit: int = 100) -> list[dict]:
     except Exception:
         logger.exception("Failed to fetch offers pending review")
         return []
+
+
+def offer_exists_recent(
+    source_url: str,
+    *,
+    item_id: str | None = None,
+    hours: int = 24,
+) -> bool:
+    """Return True if the same product URL or Shopee item was stored recently."""
+    if not source_url:
+        return False
+    try:
+        SessionLocal = _get_session_factory()
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=max(1, hours))
+        with SessionLocal() as session:
+            exact = (
+                session.query(Offer.id)
+                .filter(Offer.created_at >= cutoff, Offer.source_url == source_url)
+                .first()
+            )
+            if exact:
+                return True
+            if item_id:
+                pattern = f"%{item_id}%"
+                fuzzy = (
+                    session.query(Offer.id)
+                    .filter(
+                        Offer.created_at >= cutoff,
+                        Offer.marketplace == "shopee",
+                        Offer.source_url.like(pattern),
+                    )
+                    .first()
+                )
+                if fuzzy:
+                    return True
+        return False
+    except Exception:
+        logger.exception(
+            "Failed dedup check for source_url=%s item_id=%s", source_url, item_id
+        )
+        return False
 
 
 def mark_offer_published(offer_id: int) -> bool:

@@ -1,0 +1,203 @@
+{
+  "shopee": {
+    "min_commission_rate": 0.05,
+    "min_discount_percent": 10,
+    "min_sales": 100,
+    "min_rating": 4.5,
+    "max_price": 500,
+    "is_key_seller": true,
+    "is_ams_offer": false,
+    "pages_per_keyword": 2,
+    "limit_per_page": 50,
+    "sort_type": 5
+  },
+  "blocked_keywords": [
+    "sexual",
+    "erotico",
+    "erótico",
+    "erotica",
+    "erótica",
+    "sex shop",
+    "sexshop",
+    "sex toy",
+    "brinquedo adulto",
+    "produto adulto",
+    "artigo adulto",
+    "+18",
+    "vibrador",
+    "masturbador",
+    "masturbacao",
+    "masturbação",
+    "dildo",
+    "consolo",
+    "plug anal",
+    "anel peniano",
+    "bomba peniana",
+    "penis",
+    "pênis",
+    "clitoris",
+    "clitóris",
+    "estimulador intimo",
+    "estimulador íntimo",
+    "lubrificante intimo",
+    "lubrificante íntimo",
+    "gel excitante",
+    "boneca inflavel",
+    "boneca inflável",
+    "strap-on",
+    "strapon",
+    "bdsm",
+    "fetiche",
+    "vape",
+    "vaper",
+    "vaporizador de ervas",
+    "cigarro eletronico",
+    "cigarro eletrônico",
+    "cigarrete",
+    "pod descartavel",
+    "pod descartável",
+    "pod recarregavel",
+    "pod recarregável",
+    "pod system",
+    "juul",
+    "elfbar",
+    "elf bar",
+    "e-liquid",
+    "eliquid",
+    "juice vape",
+    "essencia narguile",
+    "essência narguilé",
+    "narguile",
+    "narguilé",
+    "atomizador",
+    "coil",
+    "nicotina",
+    "tabaco",
+    "seda para enrolar",
+    "isqueiro maçarico",
+    "isqueiro macarico"
+  ],
+  "international_markers": [
+    "shopee internacional",
+    "envio internacional",
+    "importado da china",
+    "direct from china",
+    "cross-border",
+    "cross border",
+    "overseas",
+    "跨境",
+    "china mainland",
+    "vendedor internacional",
+    "entrega internacional",
+    "enviado do exterior",
+    "importação",
+    "envio da china",
+    "frete internacional",
+    "importado",
+    "da china",
+    "hong kong",
+    "exterior",
+    "pronta entrega internacional",
+    "frete internacional grátis",
+    "envio internacional grátis",
+    "direct import",
+    "korea",
+    "coreia",
+    "coréia"
+  ],
+  "domestic_shipping": {
+    "enabled": true,
+    "prefer_v4_api": false,
+    "fallback_to_markers": true
+  },
+  "diversity": {
+    "max_per_source_keyword": 1,
+    "groups": [
+      {
+        "id": "cozinha",
+        "keywords": [
+          "air fryer",
+          "jogo de panelas",
+          "jogo de pratos",
+          "jogo de talheres",
+          "garrafa termica",
+          "liquidificador",
+          "cafeteira",
+          "organizador cozinha"
+        ],
+        "max_offers": 3
+      },
+      {
+        "id": "casa",
+        "keywords": [
+          "jogo de cama",
+          "edredom",
+          "jogo de toalhas",
+          "robo aspirador",
+          "ventilador",
+          "purificador de agua"
+        ],
+        "max_offers": 3
+      },
+      {
+        "id": "ferramentas",
+        "keywords": [
+          "furadeira",
+          "parafusadeira",
+          "kit ferramentas"
+        ],
+        "max_offers": 3
+      },
+      {
+        "id": "eletronicos",
+        "keywords": [
+          "smartphone",
+          "smartwatch",
+          "fone bluetooth",
+          "caixa de som bluetooth",
+          "power bank",
+          "carregador turbo",
+          "cabo usb c",
+          "notebook",
+          "ssd",
+          "camera de seguranca wifi"
+        ],
+        "max_offers": 3
+      },
+      {
+        "id": "beleza",
+        "keywords": [
+          "creme hidratante",
+          "protetor solar",
+          "shampoo",
+          "serum facial",
+          "secador de cabelo",
+          "barbeador eletrico",
+          "perfume"
+        ],
+        "max_offers": 3
+      },
+      {
+        "id": "suplementos",
+        "keywords": [
+          "creatina",
+          "whey",
+          "vitaminas",
+          "termogenico",
+          "termogênico",
+          "pré-treino",
+          "bcaa",
+          "vitamina c",
+          "vitamina b",
+          "vitamina b12",
+          "ômega 3",
+          "multivitaminico",
+          "multivitamínico"
+        ],
+        "max_offers": 3
+      }
+    ]
+  },
+  "max_offers_per_run": 15,
+  "dedup_hours": 24
+}

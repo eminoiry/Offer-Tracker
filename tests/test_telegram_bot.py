@@ -251,6 +251,43 @@ async def test_cmd_post_shared_cart_shows_unsupported_message(bot: TelegramDeals
 
 
 @pytest.mark.asyncio
+async def test_cmd_buscar_agora_admin_triggers_scheduler(bot: TelegramDealsBot):
+    from core.scheduler import SchedulerRunResult
+
+    update = MagicMock()
+    update.effective_user.username = "admin_user"
+    update.message.reply_chat_action = AsyncMock()
+    update.message.reply_text = AsyncMock()
+    context = MagicMock()
+
+    mock_result = SchedulerRunResult(published=2, candidates_found=10)
+
+    with patch(
+        "bot.telegram_bot.run_scheduled_search",
+        new=AsyncMock(return_value=mock_result),
+    ) as search_mock:
+        await bot.cmd_buscar_agora(update, context)
+
+    search_mock.assert_awaited_once_with(bot.router)
+    assert update.message.reply_text.await_count == 2
+    assert "Publicados na grade: 2" in update.message.reply_text.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_cmd_buscar_agora_denied_for_non_admin(bot: TelegramDealsBot):
+    update = MagicMock()
+    update.effective_user.username = "regular_user"
+    update.message.reply_text = AsyncMock()
+    context = MagicMock()
+
+    with patch("bot.telegram_bot.run_scheduled_search", new=AsyncMock()) as search_mock:
+        await bot.cmd_buscar_agora(update, context)
+
+    search_mock.assert_not_awaited()
+    assert "Acesso negado" in update.message.reply_text.await_args.args[0]
+
+
+@pytest.mark.asyncio
 async def test_single_product_still_uses_resolve(bot: TelegramDealsBot):
     deal = _make_deal(site_synced=False, slug="single-product")
     bot.router.resolve = AsyncMock(return_value=deal)

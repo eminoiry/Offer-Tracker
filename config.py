@@ -24,6 +24,7 @@ class Settings(BaseSettings):
 
     # Persistencia
     db_path: Path = Path("data/offers.db")
+    search_filters_path: Path = Path("data/search_filters.json")
 
     # Telegram
     telegram_bot_token: SecretStr = Field(default=SecretStr(""))

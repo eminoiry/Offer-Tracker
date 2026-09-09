@@ -6,6 +6,8 @@ import asyncio
 import contextlib
 from contextlib import asynccontextmanager
 
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
 from fastapi import FastAPI
 
 from adapters import build_adapters
@@ -16,6 +18,7 @@ import notifications
 from core.db import check_schema_compatibility, init_db
 from core.monitor import LogLevel, event_bus
 from core.router import AffiliateRouter
+from core.scheduler import run_scheduled_search
 from web.auth import rotate_secret_key
 from web.routes import router as web_router
 
@@ -35,6 +38,31 @@ async def lifespan(app: FastAPI):
     router = AffiliateRouter(adapters)
     app.state.router = router
     app.state.adapters = adapters
+
+    scheduler = AsyncIOScheduler(timezone="America/Sao_Paulo")
+
+    async def _scheduled_search_job() -> None:
+        try:
+            await run_scheduled_search(router)
+        except Exception as exc:
+            event_bus.log(
+                f"Scheduled search job failed: {exc}",
+                level=LogLevel.ERROR,
+                source="scheduler",
+            )
+
+    scheduler.add_job(
+        _scheduled_search_job,
+        CronTrigger(hour="9,15,21", minute=0),
+        id="shopee_scheduled_search",
+        replace_existing=True,
+    )
+    scheduler.start()
+    app.state.scheduler = scheduler
+    event_bus.log(
+        "Scheduler registered: Shopee search at 9h, 15h, 21h (America/Sao_Paulo)",
+        source="scheduler",
+    )
 
     bot_task: asyncio.Task | None = None
     token = settings.telegram_bot_token.get_secret_value()
@@ -65,6 +93,9 @@ async def lifespan(app: FastAPI):
 
     event_bus.log("Offer Tracker started", source="system")
     yield
+
+    if hasattr(app.state, "scheduler"):
+        app.state.scheduler.shutdown(wait=False)
 
     event_bus.state.telegram_connected = False
     if bot_task:
