@@ -61,12 +61,13 @@ Offer-Tracker/
 |   +-- templates/                  # dashboard.html, login.html, change_password.html, partials/
 |
 +-- scripts/
+|   +-- ml_cli.py                   # Menu interativo: login, debug, push e status ML
 |   +-- ml_login.py                 # Abre browser para login manual ML, salva sessao
 |   +-- ml_debug.py                 # Diagnostico HTTP+browser ML (captcha, shared-cart)
 |   +-- push_ml_session.py          # Envia ml_session.json da dev pro TV box via SSH
 |   +-- test_adapters.py            # Smoke test dos adapters (manual)
 |
-+-- tests/                          # 243 testes offline (pytest)
++-- tests/                          # 254 testes offline (pytest)
 |   +-- fixtures/                   # HTML fixtures anonimizados para testes do ML
 |   |   +-- ml_product.html         # Snapshot de pagina de produto ML
 |   |   +-- ml_login.html           # Snapshot de pagina de login ML
@@ -307,6 +308,14 @@ aparece no payload de status. `_safe_settings()` (web/routes.py) so expoe as sec
 
 ### 3. Autenticar ML (sessao Playwright)
 
+Atalho com menu interativo (login, debug, push, status):
+
+```bash
+python scripts/ml_cli.py
+```
+
+Ou scripts individuais:
+
 ```bash
 python scripts/ml_login.py
 # Abre browser -> faca login -> pressione Enter no terminal
@@ -370,7 +379,7 @@ Na primeira execucao, o usuario `admin` e criado automaticamente com uma senha a
 python -m pytest tests/ -v
 ```
 
-243 testes cobrindo (todos offline, sem rede real):
+254 testes cobrindo (todos offline, sem rede real):
 
 | Arquivo | # | O que testa |
 |---------|---|-------------|
@@ -378,6 +387,7 @@ python -m pytest tests/ -v
 | `test_db.py` | 37 | SQLite init, slugify, insert, publish gate, migracoes |
 | `test_health.py` | 2 | Endpoint `/health` |
 | `test_mercadolivre_adapter.py` | 75 | ML: HTTP fast path, createLink, captcha, shared-cart, degraded path |
+| `test_ml_cli.py` | 11 | Menu ML CLI: builders argv, status, wizard mock |
 | `test_ml_debug.py` | 12 | Helpers do script de diagnostico ML |
 | `test_push_ml_session.py` | 17 | Validacao e comando SSH do push de sessao |
 | `test_models.py` | 5 | DealData, desconto, SourceType |
