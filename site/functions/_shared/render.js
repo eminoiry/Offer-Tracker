@@ -37,6 +37,120 @@ export function formatPrice(value) {
   });
 }
 
+/** Integer discount label for badges (e.g. 59.7 → 60). */
+export function formatDiscountBadge(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return "";
+  return `${Math.round(num)}% OFF`;
+}
+
+/**
+ * Price block with optional strikethrough + discount badge (grid card or LP).
+ * @param {object} offer — needs price; optional original_price, discount_percent
+ * @param {{ variant?: 'card' | 'hero' }} [opts]
+ */
+export function priceDisplayHtml(offer, opts = {}) {
+  const variant = opts.variant === "hero" ? "hero" : "card";
+  const current = formatPrice(offer.price);
+  const originalNum = Number(offer.original_price);
+  const hasOriginal =
+    Number.isFinite(originalNum) && originalNum > Number(offer.price);
+  const badge = formatDiscountBadge(offer.discount_percent);
+
+  if (!hasOriginal) {
+    const cls = variant === "hero" ? "price-big" : "price";
+    return `<div class="price-block"><span class="${cls}">${escapeHTML(current)}</span></div>`;
+  }
+
+  const original = formatPrice(originalNum);
+  const blockClass =
+    variant === "hero" ? "price-block price-block--hero" : "price-block";
+  const currentClass = variant === "hero" ? "price-big" : "price";
+
+  const badgeHtml = badge
+    ? `<span class="discount-badge">${escapeHTML(badge)}</span>`
+    : "";
+
+  return `<div class="${blockClass}">
+  <div class="price-original"><s>${escapeHTML(original)}</s></div>
+  <div class="price-row">
+    <span class="${currentClass}">${escapeHTML(current)}</span>
+    ${badgeHtml}
+  </div>
+</div>`;
+}
+
+/**
+ * Build escaped <meta> tags from { name?, property?, content } objects.
+ */
+export function metaTagsHtml(tags) {
+  if (!Array.isArray(tags) || !tags.length) return "";
+  return tags
+    .filter((t) => t && (t.name || t.property) && t.content != null && t.content !== "")
+    .map((t) => {
+      const content = escapeHTML(String(t.content));
+      if (t.property) {
+        return `  <meta property="${escapeHTML(t.property)}" content="${content}">`;
+      }
+      return `  <meta name="${escapeHTML(t.name)}" content="${content}">`;
+    })
+    .join("\n");
+}
+
+/** Open Graph + Twitter Card tags for an offer landing page. */
+export function offerOgMetaTags(offer, pageUrl) {
+  const title = offer.title || "Oferta";
+  const priceStr = formatPrice(offer.price);
+  const badge = formatDiscountBadge(offer.discount_percent);
+  const description = badge ? `${priceStr} — ${badge}` : priceStr;
+  const image = offer.image_url ? String(offer.image_url) : "";
+  const url = pageUrl || "";
+
+  const tags = [
+    { property: "og:type", content: "product" },
+    { property: "og:title", content: title },
+    { property: "og:description", content: description },
+    { name: "twitter:card", content: image ? "summary_large_image" : "summary" },
+    { name: "twitter:title", content: title },
+    { name: "twitter:description", content: description },
+  ];
+  if (image) {
+    tags.push({ property: "og:image", content: image });
+    tags.push({ name: "twitter:image", content: image });
+  }
+  if (url) {
+    tags.push({ property: "og:url", content: url });
+  }
+  return metaTagsHtml(tags);
+}
+
+/** Generic Open Graph tags for the home page. */
+export function homeOgMetaTags(pageUrl) {
+  const description =
+    "As melhores ofertas Shopee e Mercado Livre, atualizadas automaticamente.";
+  const tags = [
+    { property: "og:type", content: "website" },
+    { property: "og:title", content: SITE_BRAND },
+    { property: "og:description", content: description },
+    { name: "twitter:card", content: "summary" },
+    { name: "twitter:title", content: SITE_BRAND },
+    { name: "twitter:description", content: description },
+  ];
+  if (pageUrl) {
+    tags.push({ property: "og:url", content: pageUrl });
+  }
+  return metaTagsHtml(tags);
+}
+
+/** Absolute page URL from the incoming request (for og:url). */
+export function requestPageUrl(request) {
+  try {
+    return new URL(request.url).href;
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Return a human-friendly relative marketplace label.
  * Accepts the raw marketplace string stored in KV (e.g. "shopee",
@@ -71,9 +185,13 @@ export function siteHeaderHtml(subLink) {
   const sub = subLink
     ? `<a class="sub" href="${escapeHTML(subLink.href)}">${escapeHTML(subLink.label)}</a>`
     : "";
+  const brandAlt = escapeHTML(SITE_BRAND);
   return `
 <header class="header">
-  <h1>${escapeHTML(SITE_BRAND)}</h1>
+  <a class="brand" href="/">
+    <img class="header-logo" src="/favicon.svg" alt="${brandAlt}" width="32" height="32">
+    <span class="brand-text">${brandAlt}</span>
+  </a>
   ${sub}
 </header>`;
 }
@@ -92,14 +210,17 @@ export function siteFooterHtml() {
 /**
  * Full HTML document wrapper.  `children` is the inner HTML string that will
  * be placed between header and footer.
+ * @param {string} [headExtra] — extra <meta> / <link> lines (already safe or from metaTagsHtml)
  */
-export function htmlPage(title, children) {
+export function htmlPage(title, children, headExtra = "") {
+  const extra = headExtra ? `\n${headExtra}` : "";
   return `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHTML(title)} — ${escapeHTML(SITE_BRAND)}</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">${extra}
   <style>${BASE_CSS}</style>
 </head>
 <body>
@@ -129,8 +250,14 @@ a:hover{text-decoration:underline}
   background:var(--surface);border-bottom:1px solid var(--border);
   padding:1rem 1.5rem;display:flex;align-items:center;justify-content:space-between;
 }
-.header h1{font-size:1.25rem;font-weight:700}
-.header h1 span{color:var(--accent)}
+.header .brand{
+  display:flex;align-items:center;gap:.65rem;color:inherit;text-decoration:none;
+}
+.header .brand:hover{text-decoration:none}
+.header-logo{
+  width:32px;height:32px;flex-shrink:0;border-radius:6px;
+}
+.header .brand-text{font-size:1.25rem;font-weight:700;line-height:1.2}
 .header a.sub{font-size:.85rem;color:var(--muted)}
 .header a.sub:hover{color:var(--text)}
 .main{flex:1;width:100%;max-width:1100px;margin:0 auto;padding:1.5rem}
@@ -162,8 +289,18 @@ a:hover{text-decoration:underline}
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
   overflow:hidden;line-height:1.3;min-height:2.34rem;
 }
-.card .meta{margin-top:.5rem;display:flex;align-items:center;justify-content:space-between}
+.card .meta{margin-top:.5rem;display:flex;align-items:flex-end;justify-content:space-between;gap:.5rem}
 .card .price{font-weight:700;font-size:1rem;color:var(--accent)}
+.price-block{display:flex;flex-direction:column;gap:.2rem;min-width:0}
+.price-block--hero{gap:.35rem;margin-bottom:1rem}
+.price-original{font-size:.8rem;color:var(--muted);line-height:1.2}
+.price-original s{text-decoration:line-through;opacity:.85}
+.price-row{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem}
+.discount-badge{
+  font-size:.7rem;font-weight:700;letter-spacing:.03em;
+  color:#fff;background:linear-gradient(135deg,#f59e0b,#ef4444);
+  padding:2px 8px;border-radius:6px;white-space:nowrap;
+}
 .card .mkt{
   font-size:.7rem;text-transform:uppercase;letter-spacing:.05em;
   color:var(--muted);background:var(--bg);padding:2px 8px;border-radius:4px;
@@ -180,7 +317,8 @@ a:hover{text-decoration:underline}
 .offer-hero img{width:100%;height:100%;object-fit:cover}
 .offer-hero .details{flex:1;min-width:260px}
 .offer-hero h1{font-size:1.5rem;line-height:1.3;margin-bottom:.75rem}
-.offer-hero .price-big{font-size:2rem;font-weight:800;color:var(--accent);margin-bottom:1rem}
+.offer-hero .price-big{font-size:2rem;font-weight:800;color:var(--accent);line-height:1.1}
+.offer-hero .price-block--hero .price-original{font-size:1rem}
 .offer-hero .mkt-tag{
   display:inline-block;font-size:.75rem;text-transform:uppercase;
   letter-spacing:.05em;color:var(--muted);background:var(--surface);

@@ -9,6 +9,7 @@ from pydantic import SecretStr
 
 from adapters.shopee import ShopeeAdapter
 from config import Settings
+from core.db import insert_offer, mark_offer_published
 from core.models import DealData, SourceType
 from core.scheduler import run_scheduled_search
 
@@ -141,7 +142,6 @@ class TestRunScheduledSearch:
                 "core.scheduler.publish_offer_to_site",
                 new=AsyncMock(return_value=True),
             ),
-            patch("core.scheduler.offer_exists_recent", return_value=False),
         ):
             result = await run_scheduled_search(
                 router,
@@ -174,7 +174,6 @@ class TestRunScheduledSearch:
                 "core.scheduler.publish_offer_to_site",
                 new=AsyncMock(return_value=True),
             ),
-            patch("core.scheduler.offer_exists_recent", return_value=False),
         ):
             result = await run_scheduled_search(router, filters_path=filters)
 
@@ -207,7 +206,6 @@ class TestRunScheduledSearch:
                 "core.scheduler.publish_offer_to_site",
                 new=AsyncMock(return_value=True),
             ),
-            patch("core.scheduler.offer_exists_recent", return_value=False),
         ):
             result = await run_scheduled_search(router, filters_path=filters)
 
@@ -263,7 +261,6 @@ class TestRunScheduledSearch:
                 "core.scheduler.publish_offer_to_site",
                 new=AsyncMock(return_value=True),
             ),
-            patch("core.scheduler.offer_exists_recent", return_value=False),
         ):
             result = await run_scheduled_search(router, filters_path=filters)
 
@@ -311,7 +308,6 @@ class TestRunScheduledSearch:
                 "core.scheduler.publish_offer_to_site",
                 new=AsyncMock(return_value=True),
             ),
-            patch("core.scheduler.offer_exists_recent", return_value=False),
         ):
             result = await run_scheduled_search(router, filters_path=filters)
 
@@ -321,7 +317,19 @@ class TestRunScheduledSearch:
     @pytest.mark.asyncio
     async def test_duplicate_skipped(self, router, tmp_path):
         filters = _filters_file(tmp_path)
-        candidates = [_candidate("Fone A", "1", "https://shopee.com.br/a-i.1.1")]
+        link = "https://shopee.com.br/a-i.1.1"
+        insert_offer(
+            DealData(
+                title="Pending Fone",
+                price=99.9,
+                affiliate_url="https://shope.ee/p",
+                source_url=link,
+                marketplace="shopee",
+                source_type=SourceType.API,
+            ),
+            source="scheduler",
+        )
+        candidates = [_candidate("Fone A", "1", link)]
 
         with (
             patch.object(
@@ -329,7 +337,6 @@ class TestRunScheduledSearch:
                 "search_offers",
                 new=AsyncMock(return_value=candidates),
             ),
-            patch("core.scheduler.offer_exists_recent", return_value=True),
             patch(
                 "core.scheduler.publish_offer_to_site",
                 new=AsyncMock(return_value=True),
@@ -338,5 +345,61 @@ class TestRunScheduledSearch:
             result = await run_scheduled_search(router, filters_path=filters)
 
         assert result.published == 0
+        assert result.refreshed == 0
         assert result.duplicates_skipped == 1
+        router.resolve.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_published_repeat_refreshes_without_resolve(self, router, tmp_path):
+        filters = _filters_file(tmp_path)
+        link = "https://shopee.com.br/repeat-i.1.77"
+        row_id = insert_offer(
+            DealData(
+                title="Fone Publicado",
+                price=80.0,
+                affiliate_url="https://shope.ee/old",
+                source_url=link,
+                marketplace="shopee",
+                source_type=SourceType.API,
+            ),
+            source="scheduler",
+        )
+        mark_offer_published(row_id)
+        candidates = [_candidate("Fone A", "77", link)]
+
+        refreshed_deal = DealData(
+            title="Fone Atualizado",
+            price=69.9,
+            original_price=99.9,
+            discount_percent=30.0,
+            affiliate_url="https://shope.ee/new",
+            source_url=link,
+            marketplace="shopee",
+            source_type=SourceType.API,
+        )
+
+        with (
+            patch.object(
+                ShopeeAdapter,
+                "search_offers",
+                new=AsyncMock(return_value=candidates),
+            ),
+            patch.object(
+                ShopeeAdapter,
+                "get_deal_info",
+                new=AsyncMock(return_value=refreshed_deal),
+            ),
+            patch(
+                "core.scheduler.refresh_offer_on_site",
+                new=AsyncMock(return_value=True),
+            ),
+            patch(
+                "core.scheduler.publish_offer_to_site",
+                new=AsyncMock(return_value=True),
+            ),
+        ):
+            result = await run_scheduled_search(router, filters_path=filters)
+
+        assert result.published == 0
+        assert result.refreshed == 1
         router.resolve.assert_not_called()

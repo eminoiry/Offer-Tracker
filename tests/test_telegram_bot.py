@@ -270,7 +270,7 @@ async def test_cmd_buscar_agora_admin_triggers_scheduler(bot: TelegramDealsBot):
 
     search_mock.assert_awaited_once_with(bot.router)
     assert update.message.reply_text.await_count == 2
-    assert "Publicados na grade: 2" in update.message.reply_text.await_args.args[0]
+    assert "Novos na grade: 2" in update.message.reply_text.await_args.args[0]
 
 
 @pytest.mark.asyncio

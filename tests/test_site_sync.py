@@ -10,7 +10,7 @@ from config import Settings
 from core.models import DealData, SourceType
 from core.router import AffiliateRouter
 from core.site_sync import sync_offer_lp_to_site, sync_offer_to_site
-from core.site_publish import publish_offer_to_site
+from core.site_publish import publish_offer_to_site, refresh_offer_on_site
 
 
 def _sample_offer_dict() -> dict:
@@ -276,6 +276,102 @@ async def test_publish_offer_to_site_failure_does_not_mark(tmp_path):
     assert row is not None
     assert row["published_to_site"] is False
     assert row["published_at"] is None
+
+
+@pytest.mark.asyncio
+async def test_refresh_offer_on_site_removes_stale_slugs(tmp_path):
+    import core.db as db_mod
+    from core.models import DealData, SourceType
+
+    db_mod.DB_PATH = tmp_path / "refresh_stale.db"
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+    db_mod.init_db()
+
+    item_id = "23297600134"
+    shop_id = "1107644568"
+    old_deal = DealData(
+        title="Old Listing",
+        price=10.0,
+        affiliate_url="https://example.com/old",
+        source_url=f"https://shopee.com.br/product/{shop_id}/{item_id}",
+        marketplace="shopee",
+        source_type=SourceType.API,
+    )
+    new_deal = DealData(
+        title="Canonical Listing",
+        price=12.0,
+        affiliate_url="https://example.com/new",
+        source_url=f"https://shopee.com.br/product/{shop_id}/{item_id}",
+        marketplace="shopee",
+        source_type=SourceType.API,
+    )
+    old_id = db_mod.insert_offer(old_deal, source="scheduler")
+    new_id = db_mod.insert_offer(new_deal, source="scheduler")
+    db_mod.mark_offer_published(old_id)
+    db_mod.mark_offer_published(new_id)
+    old_row = db_mod.get_offer_by_id(old_id)
+    new_row = db_mod.get_offer_by_id(new_id)
+
+    response = MagicMock(status_code=200)
+    mock_client = _mock_http_client(response)
+
+    with (
+        patch("core.site_sync.get_settings", return_value=_sync_settings()),
+        patch("httpx.AsyncClient", return_value=mock_client),
+        patch(
+            "core.site_publish.remove_site_offers",
+            new=AsyncMock(return_value={"ok": True}),
+        ) as remove_mock,
+    ):
+        ok = await refresh_offer_on_site(new_id)
+
+    assert ok is True
+    remove_mock.assert_awaited_once_with(
+        [old_row["slug"]],
+        remove_from_homepage=True,
+        remove_lp=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_refresh_offer_on_site_syncs_when_already_published(tmp_path):
+    import core.db as db_mod
+    from core.models import DealData, SourceType
+
+    db_mod.DB_PATH = tmp_path / "refresh_ok.db"
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+    db_mod.init_db()
+
+    deal = DealData(
+        title="Refresh Test",
+        price=10.0,
+        affiliate_url="https://example.com/affiliate",
+        source_url="https://shopee.com.br/p",
+        marketplace="shopee",
+        source_type=SourceType.API,
+    )
+    row_id = db_mod.insert_offer(deal, source="bot")
+    assert row_id is not None
+    db_mod.mark_offer_published(row_id)
+    before = db_mod.get_offer_by_id(row_id)["published_at"]
+
+    response = MagicMock(status_code=200)
+    mock_client = _mock_http_client(response)
+
+    with (
+        patch("core.site_sync.get_settings", return_value=_sync_settings()),
+        patch("httpx.AsyncClient", return_value=mock_client),
+    ):
+        ok = await refresh_offer_on_site(row_id)
+
+    assert ok is True
+    mock_client.post.assert_awaited_once()
+    call_kwargs = mock_client.post.await_args.kwargs
+    assert call_kwargs["json"]["list_on_homepage"] is True
+    after = db_mod.get_offer_by_id(row_id)["published_at"]
+    assert after >= before
 
 
 @pytest.mark.asyncio

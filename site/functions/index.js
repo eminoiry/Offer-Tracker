@@ -11,10 +11,12 @@
 
 import {
   escapeHTML,
-  formatPrice,
   marketplaceLabel,
   formatDate,
   htmlPage,
+  homeOgMetaTags,
+  priceDisplayHtml,
+  requestPageUrl,
   siteHeaderHtml,
   siteFooterHtml,
 } from "./_shared/render.js";
@@ -46,7 +48,8 @@ ${siteHeaderHtml()}
 </main>
 ${siteFooterHtml()}`;
 
-  return new Response(htmlPage("Ofertas", body), {
+  const headExtra = homeOgMetaTags(requestPageUrl(context.request));
+  return new Response(htmlPage("Ofertas", body, headExtra), {
     headers: { "content-type": "text/html;charset=utf-8" },
   });
 }
@@ -58,9 +61,8 @@ ${siteFooterHtml()}`;
 function cardHTML(offer) {
   const slug = escapeHTML(offer.slug);
   const title = escapeHTML(offer.title || "Oferta");
-  const price = formatPrice(offer.price);
+  const priceHtml = priceDisplayHtml(offer, { variant: "card" });
   const mkt = marketplaceLabel(offer.marketplace);
-  const date = formatDate(offer.created_at);
   const img = offer.image_url
     ? `<img src="${escapeHTML(offer.image_url)}" alt="${title}" loading="lazy">`
     : `<div style="padding:2rem;color:var(--muted);font-size:.85rem">Sem imagem</div>`;
@@ -72,7 +74,7 @@ function cardHTML(offer) {
       <div class="info">
         <div class="title">${title}</div>
         <div class="meta">
-          <span class="price">${price}</span>
+          ${priceHtml}
           <span class="mkt">${escapeHTML(mkt)}</span>
         </div>
       </div>

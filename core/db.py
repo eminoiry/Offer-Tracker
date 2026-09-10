@@ -384,6 +384,106 @@ def get_offers_pending_review(limit: int = 100) -> list[dict]:
         return []
 
 
+def _shopee_item_url_pattern(item_id: str) -> str:
+    return f"%{item_id}%"
+
+
+def find_published_offer_by_shopee_item(item_id: str) -> dict | None:
+    """Return the most recently published offer for a Shopee item_id, or None."""
+    if not item_id:
+        return None
+    try:
+        SessionLocal = _get_session_factory()
+        pattern = _shopee_item_url_pattern(item_id)
+        with SessionLocal() as session:
+            offer = (
+                session.query(Offer)
+                .filter(
+                    Offer.marketplace == "shopee",
+                    Offer.published_to_site.is_(True),
+                    Offer.source_url.like(pattern),
+                )
+                .order_by(Offer.published_at.desc(), Offer.id.desc())
+                .first()
+            )
+            if offer is None:
+                return None
+            return _offer_to_dict(offer)
+    except Exception:
+        logger.exception("Failed to find published offer for item_id=%s", item_id)
+        return None
+
+
+def list_published_slugs_by_shopee_item(item_id: str) -> list[str]:
+    """Return all published slugs for a Shopee item_id (newest first)."""
+    if not item_id:
+        return []
+    try:
+        SessionLocal = _get_session_factory()
+        pattern = _shopee_item_url_pattern(item_id)
+        with SessionLocal() as session:
+            offers = (
+                session.query(Offer)
+                .filter(
+                    Offer.marketplace == "shopee",
+                    Offer.published_to_site.is_(True),
+                    Offer.source_url.like(pattern),
+                )
+                .order_by(Offer.published_at.desc(), Offer.id.desc())
+                .all()
+            )
+            return [offer.slug for offer in offers if offer.slug]
+    except Exception:
+        logger.exception("Failed to list published slugs for item_id=%s", item_id)
+        return []
+
+
+def update_offer_prices(
+    offer_id: int,
+    *,
+    price: float,
+    original_price: float | None = None,
+    discount_percent: float | None = None,
+    title: str | None = None,
+    image_url: str | None = None,
+) -> bool:
+    """Update price fields (and optional title/image) on an existing offer."""
+    try:
+        SessionLocal = _get_session_factory()
+        with SessionLocal() as session:
+            offer = session.query(Offer).filter(Offer.id == offer_id).first()
+            if not offer:
+                return False
+            offer.price = price
+            offer.original_price = original_price
+            offer.discount_percent = discount_percent
+            if title is not None:
+                offer.title = title
+            if image_url is not None:
+                offer.image_url = image_url
+            session.commit()
+            return True
+    except Exception:
+        logger.exception("Failed to update offer prices: id=%s", offer_id)
+        return False
+
+
+def touch_offer_published_at(offer_id: int) -> bool:
+    """Bump published_at to now for an already-published offer."""
+    try:
+        SessionLocal = _get_session_factory()
+        with SessionLocal() as session:
+            offer = session.query(Offer).filter(Offer.id == offer_id).first()
+            if not offer:
+                return False
+            offer.published_at = datetime.now(timezone.utc)
+            session.commit()
+            return True
+    except Exception:
+        logger.exception("Failed to touch published_at: id=%s", offer_id)
+        return False
+
+
 def offer_exists_recent(
     source_url: str,
     *,

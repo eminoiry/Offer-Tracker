@@ -97,6 +97,12 @@ class DiversityConfig:
 
 
 @dataclass(frozen=True)
+class SchedulerPublishConfig:
+    min_new_offers: int = 10
+    max_repeat_refreshes: int = 5
+
+
+@dataclass(frozen=True)
 class SearchFiltersConfig:
     keywords: list[str]
     shopee: ShopeeSearchRules
@@ -106,6 +112,9 @@ class SearchFiltersConfig:
     diversity: DiversityConfig
     max_offers_per_run: int = 15
     dedup_hours: int = 24
+    scheduler_publish: SchedulerPublishConfig = field(
+        default_factory=SchedulerPublishConfig
+    )
 
 
 def _parse_float(value: Any, default: float = 0.0) -> float:
@@ -308,6 +317,17 @@ def load_search_filters(path: Path) -> SearchFiltersConfig:
     else:
         domestic_shipping = DomesticShippingConfig()
 
+    sched_raw = raw.get("scheduler_publish")
+    if isinstance(sched_raw, dict):
+        min_new = max(0, _parse_int(sched_raw.get("min_new_offers"), 10))
+        max_repeat = max(0, _parse_int(sched_raw.get("max_repeat_refreshes"), 5))
+        scheduler_publish = SchedulerPublishConfig(
+            min_new_offers=min_new,
+            max_repeat_refreshes=max_repeat,
+        )
+    else:
+        scheduler_publish = SchedulerPublishConfig()
+
     return SearchFiltersConfig(
         keywords=keyword_list,
         shopee=rules,
@@ -317,6 +337,7 @@ def load_search_filters(path: Path) -> SearchFiltersConfig:
         diversity=diversity,
         max_offers_per_run=max(1, max_offers),
         dedup_hours=max(1, dedup_hours),
+        scheduler_publish=scheduler_publish,
     )
 
 

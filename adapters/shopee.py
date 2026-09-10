@@ -57,6 +57,7 @@ class ShopeeAdapter(BaseMarketplaceAdapter):
           productLink
           offerLink
           commissionRate
+          priceDiscountRate
           sales
           ratingStar
           shopId
@@ -145,12 +146,18 @@ class ShopeeAdapter(BaseMarketplaceAdapter):
         except (ValueError, TypeError):
             price = 0.0
 
+        original_price, discount_percent = self._discount_fields(
+            price, offer.get("priceDiscountRate")
+        )
+
         product_link = offer.get("productLink") or url
         affiliate_url = offer.get("offerLink") or await self._generate_short_link(product_link)
 
         return DealData(
             title=offer.get("productName") or "Produto Shopee",
             price=price,
+            original_price=original_price,
+            discount_percent=discount_percent,
             image_url=offer.get("imageUrl"),
             affiliate_url=affiliate_url,
             source_url=url,
@@ -447,6 +454,20 @@ class ShopeeAdapter(BaseMarketplaceAdapter):
                 f"Signature={signature}, Timestamp={timestamp}"
             ),
         }
+
+    @staticmethod
+    def _discount_fields(
+        price: float, discount_rate_raw: Any
+    ) -> tuple[float | None, float | None]:
+        """Derive original_price and discount_percent from Shopee priceDiscountRate."""
+        try:
+            rate = int(float(discount_rate_raw))
+        except (TypeError, ValueError):
+            return None, None
+        if rate <= 0 or rate >= 100 or price <= 0:
+            return None, None
+        original_price = round(price / (1 - rate / 100), 2)
+        return original_price, float(rate)
 
     def _extract_item_id(self, url: str) -> str:
         item_id = extract_shopee_item_id(url)

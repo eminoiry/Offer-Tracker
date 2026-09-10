@@ -75,7 +75,14 @@
     "tabaco",
     "seda para enrolar",
     "isqueiro maçarico",
-    "isqueiro macarico"
+    "isqueiro macarico",
+    "he shou wu",
+    "cicaplast",
+    "eelhoe",
+    "koksara",
+    "abib",
+    "nambuzin",
+    "numbuzin"
   ],
   "international_markers": [
     "shopee internacional",
@@ -199,5 +206,9 @@
     ]
   },
   "max_offers_per_run": 15,
-  "dedup_hours": 24
+  "dedup_hours": 24,
+  "scheduler_publish": {
+    "min_new_offers": 10,
+    "max_repeat_refreshes": 5
+  }
 }

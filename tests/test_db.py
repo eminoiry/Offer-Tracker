@@ -25,6 +25,10 @@ from core.db import (
     insert_offer,
     init_db,
     mark_offer_published,
+    find_published_offer_by_shopee_item,
+    list_published_slugs_by_shopee_item,
+    update_offer_prices,
+    touch_offer_published_at,
     offer_exists_recent,
     delete_offer,
     delete_all_pending_offers,
@@ -528,6 +532,64 @@ class TestSchemaCompatibility:
         assert "published_at" in cols
         assert db_mod._count_offers_rows(db_mod._get_engine()) == 25
         db_mod.dispose_db()
+
+
+class TestPublishedOfferLookup:
+    def test_find_published_by_item_id(self):
+        url = "https://shopee.com.br/fone-i.1.12345"
+        row_id = insert_offer(_make_deal(source_url=url), source="scheduler")
+        mark_offer_published(row_id)
+        found = find_published_offer_by_shopee_item("12345")
+        assert found is not None
+        assert found["id"] == row_id
+        assert found["published_to_site"] is True
+
+    def test_find_published_returns_none_when_unpublished(self):
+        url = "https://shopee.com.br/fone-i.1.99999"
+        insert_offer(_make_deal(source_url=url), source="scheduler")
+        assert find_published_offer_by_shopee_item("99999") is None
+
+    def test_list_published_slugs_returns_all_for_item(self):
+        item_id = "55555"
+        url_old = f"https://shopee.com.br/produto-i.99.{item_id}"
+        url_new = f"https://shopee.com.br/product/99/{item_id}"
+        old_id = insert_offer(_make_deal(source_url=url_old, title="Old"), source="scheduler")
+        new_id = insert_offer(_make_deal(source_url=url_new, title="New"), source="scheduler")
+        mark_offer_published(old_id)
+        mark_offer_published(new_id)
+
+        slugs = list_published_slugs_by_shopee_item(item_id)
+        assert len(slugs) == 2
+        row_new = get_offer_by_id(new_id)
+        row_old = get_offer_by_id(old_id)
+        assert row_new["slug"] in slugs
+        assert row_old["slug"] in slugs
+        assert slugs[0] == row_new["slug"]
+
+    def test_update_offer_prices(self):
+        row_id = insert_offer(_make_deal(price=50.0), source="bot")
+        ok = update_offer_prices(
+            row_id,
+            price=39.9,
+            original_price=59.9,
+            discount_percent=33.4,
+            title="Novo titulo",
+        )
+        assert ok is True
+        row = get_offer_by_id(row_id)
+        assert row["price"] == 39.9
+        assert row["original_price"] == 59.9
+        assert row["discount_percent"] == 33.4
+        assert row["title"] == "Novo titulo"
+
+    def test_touch_offer_published_at(self):
+        row_id = insert_offer(_make_deal(), source="bot")
+        mark_offer_published(row_id)
+        before = get_offer_by_id(row_id)["published_at"]
+        time.sleep(0.01)
+        assert touch_offer_published_at(row_id) is True
+        after = get_offer_by_id(row_id)["published_at"]
+        assert after >= before
 
 
 class TestOfferExistsRecent:

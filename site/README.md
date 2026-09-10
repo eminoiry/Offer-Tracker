@@ -17,6 +17,12 @@ Dados de teste:
 powershell -File scripts/seed-local.ps1
 ```
 
+Smoke test de render (preço riscado, OG tags, favicon no HTML):
+
+```bash
+node scripts/test-render.mjs
+```
+
 ## Deploy
 
 O projeto Pages tem dois ambientes no Cloudflare:

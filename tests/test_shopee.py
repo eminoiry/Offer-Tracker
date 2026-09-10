@@ -58,6 +58,92 @@ def credentialed_adapter():
     )
 
 
+class TestDiscountFields:
+    def test_with_discount(self):
+        original, discount = ShopeeAdapter._discount_fields(99.90, 24)
+        assert original == pytest.approx(131.45, abs=0.01)
+        assert discount == 24.0
+
+    def test_without_discount(self):
+        original, discount = ShopeeAdapter._discount_fields(99.90, 0)
+        assert original is None
+        assert discount is None
+
+    def test_invalid_rate(self):
+        original, discount = ShopeeAdapter._discount_fields(99.90, None)
+        assert original is None
+        assert discount is None
+
+
+class TestGetDealInfo:
+    @pytest.mark.asyncio
+    async def test_populates_original_price_from_discount_rate(self, credentialed_adapter):
+        mock_response = MagicMock()
+        mock_response.raise_for_status = MagicMock()
+        mock_response.json.return_value = {
+            "data": {
+                "productOfferV2": {
+                    "nodes": [
+                        {
+                            "productName": "Fone Bluetooth",
+                            "priceMin": "99.90",
+                            "priceDiscountRate": 24,
+                            "imageUrl": "https://example.com/img.jpg",
+                            "productLink": "https://shopee.com.br/fone-i.1.111",
+                            "offerLink": "https://shope.ee/abc",
+                        }
+                    ]
+                }
+            }
+        }
+
+        mock_client = AsyncMock()
+        mock_client.post = AsyncMock(return_value=mock_response)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+
+        url = "https://shopee.com.br/fone-i.1.111"
+        with patch("adapters.shopee.httpx.AsyncClient", return_value=mock_client):
+            deal = await credentialed_adapter.get_deal_info(url)
+
+        assert deal.price == 99.90
+        assert deal.original_price == pytest.approx(131.45, abs=0.01)
+        assert deal.discount_percent == 24.0
+
+    @pytest.mark.asyncio
+    async def test_no_original_price_when_discount_zero(self, credentialed_adapter):
+        mock_response = MagicMock()
+        mock_response.raise_for_status = MagicMock()
+        mock_response.json.return_value = {
+            "data": {
+                "productOfferV2": {
+                    "nodes": [
+                        {
+                            "productName": "Cabo USB",
+                            "priceMin": "19.90",
+                            "priceDiscountRate": 0,
+                            "productLink": "https://shopee.com.br/cabo-i.2.222",
+                            "offerLink": "https://shope.ee/def",
+                        }
+                    ]
+                }
+            }
+        }
+
+        mock_client = AsyncMock()
+        mock_client.post = AsyncMock(return_value=mock_response)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+
+        url = "https://shopee.com.br/cabo-i.2.222"
+        with patch("adapters.shopee.httpx.AsyncClient", return_value=mock_client):
+            deal = await credentialed_adapter.get_deal_info(url)
+
+        assert deal.price == 19.90
+        assert deal.original_price is None
+        assert deal.discount_percent is None
+
+
 class TestSearchOffers:
     @pytest.mark.asyncio
     async def test_search_returns_nodes(self, credentialed_adapter):

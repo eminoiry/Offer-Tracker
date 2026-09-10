@@ -15,10 +15,12 @@
 
 import {
   escapeHTML,
-  formatPrice,
   marketplaceLabel,
   formatDate,
   htmlPage,
+  offerOgMetaTags,
+  priceDisplayHtml,
+  requestPageUrl,
   siteHeaderHtml,
   siteFooterHtml,
 } from "../_shared/render.js";
@@ -39,7 +41,7 @@ export async function onRequestGet(context) {
 
   // Render -----------------------------------------------------------------
   const title = escapeHTML(offer.title || "Oferta");
-  const price = formatPrice(offer.price);
+  const priceHtml = priceDisplayHtml(offer, { variant: "hero" });
   const mkt = marketplaceLabel(offer.marketplace);
   const date = formatDate(offer.created_at);
   const affiliate = escapeHTML(offer.affiliate_url || offer.affiliate_link || "#");
@@ -56,7 +58,7 @@ ${siteHeaderHtml({ href: "/", label: "Ver todas as ofertas" })}
       <div class="details">
         <span class="mkt-tag">${escapeHTML(mkt)}</span>
         <h1>${title}</h1>
-        <div class="price-big">${price}</div>
+        ${priceHtml}
         ${date ? `<p style="color:var(--muted);margin-bottom:1.5rem;font-size:.85rem">Publicado em ${date}</p>` : ""}
         <div class="actions">
           <a class="btn btn-primary" href="${affiliate}" target="_blank" rel="noopener">
@@ -70,7 +72,9 @@ ${siteHeaderHtml({ href: "/", label: "Ver todas as ofertas" })}
 </main>
 ${siteFooterHtml()}`;
 
-  return new Response(htmlPage(offer.title || "Oferta", body), {
+  const pageUrl = requestPageUrl(context.request);
+  const headExtra = offerOgMetaTags(offer, pageUrl);
+  return new Response(htmlPage(offer.title || "Oferta", body, headExtra), {
     headers: { "content-type": "text/html;charset=utf-8" },
   });
 }
