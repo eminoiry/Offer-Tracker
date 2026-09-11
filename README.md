@@ -412,7 +412,7 @@ python -m pytest tests/ -v
 | `test_router.py` | 10 | Domain matching, shared-cart, sync LP |
 | `test_scheduler.py` | 5 | Pipeline scheduler: diversidade, BR, dedup, publish mock |
 | `test_shopee.py` | 12 | Item ID, dominios, search_offers mock GraphQL |
-| `test_site_kv.py` | 4 | Fetch/remove ofertas no KV do site |
+| `test_site_kv.py` | 5 | Fetch/remove ofertas no KV do site |
 | `test_site_sync.py` | 11 | POST /api/offers, publish gate |
 | `test_telegram_bot.py` | 17 | Bot: preview, post, /buscar_agora, shared-cart |
 | `test_url_resolver.py` | 18 | Limpeza de params, deteccao de afiliado, extracao de IDs |

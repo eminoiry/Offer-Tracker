@@ -473,7 +473,7 @@ async def site_offers_page(
     return templates.TemplateResponse(
         request=request,
         name="site_offers.html",
-        context=await _site_offers_page_context(settings),
+        context=_site_offers_shell_context(settings),
     )
 
 
@@ -496,7 +496,7 @@ async def partial_site_offers(
     return templates.TemplateResponse(
         request=request,
         name="partials/site_offers_list.html",
-        context=await _site_offers_page_context(settings),
+        context=await _site_offers_list_context(settings),
     )
 
 
@@ -707,21 +707,60 @@ def _review_page_context(settings: Settings) -> dict:
     }
 
 
-async def _site_offers_page_context(settings: Settings) -> dict:
+def _site_offers_shell_context(settings: Settings) -> dict:
     safe = _safe_settings(settings)
-    offers = await fetch_site_offers()
-    kv_error = None
-    if offers is None:
-        kv_error = (
+    return {
+        "offers": [],
+        "offer_count": 0,
+        "kv_error": None,
+        "loading": True,
+        "settings": safe,
+        "site_base_url": safe["site_base_url"],
+    }
+
+
+def _kv_list_error_message(error: str, settings: Settings) -> str:
+    timeout = settings.site_kv_timeout_seconds
+    if error == "timeout":
+        return (
+            f"Consulta ao KV demorou mais que {timeout:g}s. "
+            "Tente atualizar a página; se persistir, limpe duplicatas no KV."
+        )
+    if error == "config":
+        return (
             "Não foi possível consultar o KV do site. "
             "Verifique SITE_SYNC_URL e SITE_SYNC_TOKEN no .env "
             "(e deploy do site com GET /api/offers)."
         )
+    if error == "unauthorized":
+        return (
+            "Token de sync rejeitado pelo site (401/403). "
+            "Confira SITE_SYNC_TOKEN no .env e SYNC_API_TOKEN no Cloudflare Pages."
+        )
+    if error == "network":
+        return (
+            "Erro de rede ao consultar o KV do site. "
+            "Verifique conectividade com o Cloudflare Pages."
+        )
+    return (
+        "Não foi possível consultar o KV do site. "
+        "Verifique SITE_SYNC_URL, SITE_SYNC_TOKEN e o deploy do site."
+    )
+
+
+async def _site_offers_list_context(settings: Settings) -> dict:
+    safe = _safe_settings(settings)
+    result = await fetch_site_offers()
+    kv_error = None
+    offers = result.offers
+    if result.error is not None:
+        kv_error = _kv_list_error_message(result.error, settings)
         offers = []
     return {
         "offers": offers,
         "offer_count": len(offers),
         "kv_error": kv_error,
+        "loading": False,
         "settings": safe,
         "site_base_url": safe["site_base_url"],
     }

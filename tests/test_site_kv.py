@@ -7,14 +7,17 @@ import pytest
 from pydantic import SecretStr
 
 from config import Settings
-from core.site_kv import fetch_site_offers, remove_site_offers
+from core.site_kv import SiteKvListResult, fetch_site_offers, remove_site_offers
 
 
-def _sync_settings() -> Settings:
-    return Settings(
-        site_sync_url="https://example.pages.dev/api/offers",
-        site_sync_token=SecretStr("test-sync-token"),
-    )
+def _sync_settings(**overrides) -> Settings:
+    base = {
+        "site_sync_url": "https://example.pages.dev/api/offers",
+        "site_sync_token": SecretStr("test-sync-token"),
+        "site_kv_timeout_seconds": 30.0,
+    }
+    base.update(overrides)
+    return Settings(**base)
 
 
 def _mock_http_client(get_response=None, post_response=None, get_side_effect=None, post_side_effect=None):
@@ -53,27 +56,59 @@ async def test_fetch_site_offers_success():
         patch("core.site_kv.get_settings", return_value=_sync_settings()),
         patch("httpx.AsyncClient", return_value=mock_client),
     ):
-        offers = await fetch_site_offers()
+        result = await fetch_site_offers()
 
-    assert offers is not None
-    assert len(offers) == 1
-    assert offers[0]["slug"] == "prod-a"
+    assert result.error is None
+    assert len(result.offers) == 1
+    assert result.offers[0]["slug"] == "prod-a"
     mock_client.get.assert_awaited_once()
     call_kwargs = mock_client.get.await_args.kwargs
     assert call_kwargs["headers"]["Authorization"] == "Bearer test-sync-token"
 
 
 @pytest.mark.asyncio
-async def test_fetch_site_offers_timeout_returns_none():
+async def test_fetch_site_offers_timeout_returns_timeout_error():
     mock_client = _mock_http_client(get_side_effect=httpx.TimeoutException("timed out"))
 
     with (
         patch("core.site_kv.get_settings", return_value=_sync_settings()),
         patch("httpx.AsyncClient", return_value=mock_client),
+        patch("core.site_kv.asyncio.sleep", new_callable=AsyncMock),
     ):
-        offers = await fetch_site_offers()
+        result = await fetch_site_offers()
 
-    assert offers is None
+    assert result.error == "timeout"
+    assert result.offers == []
+    assert mock_client.get.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_fetch_site_offers_unauthorized():
+    response = MagicMock(status_code=401)
+    mock_client = _mock_http_client(get_response=response)
+
+    with (
+        patch("core.site_kv.get_settings", return_value=_sync_settings()),
+        patch("httpx.AsyncClient", return_value=mock_client),
+    ):
+        result = await fetch_site_offers()
+
+    assert result.error == "unauthorized"
+    assert result.http_status == 401
+
+
+@pytest.mark.asyncio
+async def test_fetch_skipped_when_not_configured():
+    settings = Settings(site_sync_url="", site_sync_token=SecretStr(""))
+
+    with (
+        patch("core.site_kv.get_settings", return_value=settings),
+        patch("httpx.AsyncClient") as mock_client_cls,
+    ):
+        result = await fetch_site_offers()
+
+    assert result == SiteKvListResult(offers=[], error="config")
+    mock_client_cls.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -105,17 +140,3 @@ async def test_remove_site_offers_success():
     assert call_kwargs["json"]["remove_lp"] is False
     post_url = mock_client.post.await_args.args[0]
     assert post_url.endswith("/remove")
-
-
-@pytest.mark.asyncio
-async def test_fetch_skipped_when_not_configured():
-    settings = Settings(site_sync_url="", site_sync_token=SecretStr(""))
-
-    with (
-        patch("core.site_kv.get_settings", return_value=settings),
-        patch("httpx.AsyncClient") as mock_client_cls,
-    ):
-        offers = await fetch_site_offers()
-
-    assert offers is None
-    mock_client_cls.assert_not_called()

@@ -1,4 +1,9 @@
-{% if kv_error %}
+{% if not loading %}
+<span id="site-offers-count" hx-swap-oob="true" class="text-xs text-slate-500">{{ offer_count }} oferta(s)</span>
+{% endif %}
+{% if loading %}
+<p class="text-sm text-slate-400 py-8 text-center">Carregando ofertas do KV…</p>
+{% elif kv_error %}
 <p class="text-sm text-amber-400 py-4">{{ kv_error }}</p>
 {% elif offers %}
 <form

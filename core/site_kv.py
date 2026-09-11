@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from dataclasses import dataclass
+from typing import Literal
 
 import httpx
 
@@ -12,6 +15,16 @@ from core.monitor import LogLevel, event_bus
 logger = logging.getLogger(__name__)
 
 SYNC_TIMEOUT_SECONDS = 10.0
+KV_LIST_RETRY_BACKOFF_SECONDS = 2.0
+
+SiteKvError = Literal["config", "timeout", "network", "http", "unauthorized", "invalid"]
+
+
+@dataclass(frozen=True)
+class SiteKvListResult:
+    offers: list[dict]
+    error: SiteKvError | None = None
+    http_status: int | None = None
 
 
 def _api_urls() -> tuple[str, str]:
@@ -43,45 +56,90 @@ def _sync_configured() -> tuple[str, str, str] | None:
     return list_url, remove_url, token
 
 
-async def fetch_site_offers() -> list[dict] | None:
-    """GET /api/offers from Cloudflare Pages. Returns None on failure."""
-    cfg = _sync_configured()
-    if cfg is None:
-        return None
-    list_url, _, token = cfg
+def _list_timeout_seconds() -> float:
+    return get_settings().site_kv_timeout_seconds
 
+
+async def _fetch_site_offers_once(list_url: str, token: str) -> SiteKvListResult:
+    timeout = _list_timeout_seconds()
     try:
-        async with httpx.AsyncClient(timeout=SYNC_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.get(list_url, headers=_auth_headers(token))
     except httpx.TimeoutException:
-        event_bus.log("Site KV list timed out", level=LogLevel.WARNING, source="site_kv")
-        return None
+        return SiteKvListResult(offers=[], error="timeout")
     except httpx.HTTPError as exc:
         logger.warning("Site KV list HTTP error: %s", exc)
-        event_bus.log("Site KV list network error", level=LogLevel.WARNING, source="site_kv")
-        return None
+        return SiteKvListResult(offers=[], error="network")
     except Exception:
         logger.exception("Unexpected site KV list error")
-        event_bus.log("Site KV list failed", level=LogLevel.WARNING, source="site_kv")
-        return None
+        return SiteKvListResult(offers=[], error="invalid")
+
+    if response.status_code in (401, 403):
+        return SiteKvListResult(
+            offers=[],
+            error="unauthorized",
+            http_status=response.status_code,
+        )
 
     if response.status_code != 200:
-        event_bus.log(
-            f"Site KV list failed: HTTP {response.status_code}",
-            level=LogLevel.WARNING,
-            source="site_kv",
+        return SiteKvListResult(
+            offers=[],
+            error="http",
+            http_status=response.status_code,
         )
-        return None
 
     try:
         data = response.json()
         offers = data.get("offers")
         if not isinstance(offers, list):
-            return None
-        return offers
+            return SiteKvListResult(offers=[], error="invalid")
+        return SiteKvListResult(offers=offers)
     except Exception:
         logger.exception("Site KV list invalid JSON")
-        return None
+        return SiteKvListResult(offers=[], error="invalid")
+
+
+async def fetch_site_offers() -> SiteKvListResult:
+    """GET /api/offers from Cloudflare Pages."""
+    cfg = _sync_configured()
+    if cfg is None:
+        return SiteKvListResult(offers=[], error="config")
+    list_url, _, token = cfg
+
+    result = await _fetch_site_offers_once(list_url, token)
+    if result.error != "timeout":
+        if result.error is not None:
+            _log_list_failure(result)
+        return result
+
+    event_bus.log("Site KV list timed out", level=LogLevel.WARNING, source="site_kv")
+    await asyncio.sleep(KV_LIST_RETRY_BACKOFF_SECONDS)
+
+    retry = await _fetch_site_offers_once(list_url, token)
+    if retry.error == "timeout":
+        event_bus.log("Site KV list timed out", level=LogLevel.WARNING, source="site_kv")
+    elif retry.error is not None:
+        _log_list_failure(retry)
+    return retry
+
+
+def _log_list_failure(result: SiteKvListResult) -> None:
+    if result.error == "network":
+        event_bus.log("Site KV list network error", level=LogLevel.WARNING, source="site_kv")
+    elif result.error == "unauthorized":
+        event_bus.log(
+            f"Site KV list unauthorized: HTTP {result.http_status}",
+            level=LogLevel.WARNING,
+            source="site_kv",
+        )
+    elif result.error == "http":
+        event_bus.log(
+            f"Site KV list failed: HTTP {result.http_status}",
+            level=LogLevel.WARNING,
+            source="site_kv",
+        )
+    else:
+        event_bus.log("Site KV list failed", level=LogLevel.WARNING, source="site_kv")
 
 
 async def remove_site_offers(

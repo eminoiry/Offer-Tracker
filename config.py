@@ -56,6 +56,7 @@ class Settings(BaseSettings):
     site_sync_url: str = ""
     site_sync_token: SecretStr = Field(default=SecretStr(""))
     site_base_url: str = ""
+    site_kv_timeout_seconds: float = 30.0
 
     # ML session push to homelab (scripts/push_ml_session.py — dev machine only)
     ml_server_host: str = ""

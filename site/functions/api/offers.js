@@ -6,6 +6,7 @@
  * Binding: OFFERS_KV. Secret: SYNC_API_TOKEN (Bearer token, never exposed to frontend).
  */
 
+import { listSiteOffers } from "../_shared/list_offers.js";
 import { isAuthorized, jsonResponse } from "../_shared/sync_api.js";
 
 const REQUIRED_FIELDS = [
@@ -92,76 +93,6 @@ export async function onRequestPost(context) {
   }
 
   return jsonResponse({ ok: true, slug: offer.slug }, 200);
-}
-
-async function listSiteOffers(kv) {
-  const bySlug = new Map();
-
-  const rawRecent = await kv.get("offers:recent", { type: "json" });
-  const recent = Array.isArray(rawRecent) ? rawRecent : [];
-  for (const item of recent) {
-    if (!item?.slug) {
-      continue;
-    }
-    bySlug.set(item.slug, {
-      slug: item.slug,
-      title: item.title || item.slug,
-      price: item.price,
-      marketplace: item.marketplace || "",
-      created_at: item.created_at || "",
-      on_homepage: true,
-      has_lp: false,
-    });
-  }
-
-  let cursor = undefined;
-  do {
-    const listResult = await kv.list({ prefix: "offer:", cursor });
-    for (const key of listResult.keys) {
-      const slug = key.name.replace(/^offer:/, "");
-      if (!slug) {
-        continue;
-      }
-
-      const existing = bySlug.get(slug) || {
-        slug,
-        title: slug,
-        price: null,
-        marketplace: "",
-        created_at: "",
-        on_homepage: false,
-        has_lp: true,
-      };
-
-      const raw = await kv.get(key.name, { type: "json" });
-      if (raw && typeof raw === "object") {
-        if (raw.title) {
-          existing.title = raw.title;
-        }
-        if (raw.price != null) {
-          existing.price = raw.price;
-        }
-        if (raw.marketplace) {
-          existing.marketplace = raw.marketplace;
-        }
-        if (raw.created_at) {
-          existing.created_at = raw.created_at;
-        }
-      }
-      existing.has_lp = true;
-      bySlug.set(slug, existing);
-    }
-
-    cursor = listResult.list_complete ? undefined : listResult.cursor;
-  } while (cursor);
-
-  const offers = Array.from(bySlug.values());
-  offers.sort((a, b) => {
-    const ta = a.created_at || "";
-    const tb = b.created_at || "";
-    return tb.localeCompare(ta);
-  });
-  return offers;
 }
 
 function validateOfferPayload(body) {

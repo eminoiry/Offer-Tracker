@@ -39,7 +39,9 @@
     <section class="bg-slate-900 border border-slate-800 rounded-xl p-4">
       <div class="flex items-center justify-between mb-4">
         <h2 class="font-semibold">Cloudflare KV</h2>
-        <span class="text-xs text-slate-500">{{ offer_count }} oferta(s)</span>
+        <span id="site-offers-count" class="text-xs text-slate-500">
+          {% if loading %}…{% else %}{{ offer_count }} oferta(s){% endif %}
+        </span>
       </div>
       <div
         id="site-offers-list"

@@ -175,6 +175,9 @@ Respostas esperadas:
 ### GET /api/offers (listar KV)
 
 Bearer token igual ao POST. Resposta `{ "offers": [...] }` com `on_homepage` e `has_lp`.
+Implementação em `_shared/list_offers.js` (otimizada: sem `kv.get` por item na grade).
+
+Teste offline: `node scripts/test-list-offers.mjs`.
 
 ### POST /api/offers/remove
 
