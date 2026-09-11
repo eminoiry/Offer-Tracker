@@ -578,31 +578,77 @@ def select_winners_per_keyword(
     return winners, rejected
 
 
+def _diversity_group_limit(diversity: DiversityConfig, group_id: str) -> int:
+    return diversity.group_max.get(
+        group_id,
+        diversity.group_max.get(DEFAULT_OUTROS_GROUP_ID, DEFAULT_OUTROS_GROUP_MAX),
+    )
+
+
+def _candidate_selection_key(candidate: dict[str, Any]) -> str:
+    item_id = str(candidate.get("itemId") or "").strip()
+    if item_id:
+        return f"id:{item_id}"
+    link = str(candidate.get("productLink") or "").strip()
+    if link:
+        return f"link:{link}"
+    return f"obj:{id(candidate)}"
+
+
 def select_diverse(
     winners: list[tuple[dict[str, Any], float, str]],
     diversity: DiversityConfig,
     max_offers: int,
 ) -> tuple[list[tuple[dict[str, Any], float, str]], list[tuple[dict[str, Any], str]]]:
-    """Greedy selection by score respecting per-group limits."""
-    sorted_winners = sorted(winners, key=lambda item: item[1], reverse=True)
+    """Round-robin one pick per group, then greedy by score with per-group caps."""
+    if max_offers <= 0 or not winners:
+        return [], []
+
     selected: list[tuple[dict[str, Any], float, str]] = []
     rejected: list[tuple[dict[str, Any], str]] = []
     group_counts: dict[str, int] = {}
+    selected_keys: set[str] = set()
 
+    by_group: dict[str, list[tuple[dict[str, Any], float, str]]] = {}
+    for candidate, score, keyword in winners:
+        group_id = diversity.keyword_to_group.get(keyword, DEFAULT_OUTROS_GROUP_ID)
+        by_group.setdefault(group_id, []).append((candidate, score, keyword))
+
+    groups_ordered = sorted(
+        by_group.keys(),
+        key=lambda group_id: max(item[1] for item in by_group[group_id]),
+        reverse=True,
+    )
+    for group_id in groups_ordered:
+        if len(selected) >= max_offers:
+            break
+        if group_counts.get(group_id, 0) >= _diversity_group_limit(diversity, group_id):
+            continue
+        best = max(by_group[group_id], key=lambda item: item[1])
+        key = _candidate_selection_key(best[0])
+        if key in selected_keys:
+            continue
+        selected.append(best)
+        selected_keys.add(key)
+        group_counts[group_id] = group_counts.get(group_id, 0) + 1
+
+    sorted_winners = sorted(winners, key=lambda item: item[1], reverse=True)
     for candidate, score, keyword in sorted_winners:
         if len(selected) >= max_offers:
             break
 
+        key = _candidate_selection_key(candidate)
+        if key in selected_keys:
+            continue
+
         group_id = diversity.keyword_to_group.get(keyword, DEFAULT_OUTROS_GROUP_ID)
-        group_limit = diversity.group_max.get(
-            group_id,
-            diversity.group_max.get(DEFAULT_OUTROS_GROUP_ID, DEFAULT_OUTROS_GROUP_MAX),
-        )
+        group_limit = _diversity_group_limit(diversity, group_id)
         if group_counts.get(group_id, 0) >= group_limit:
             rejected.append((candidate, REJECT_DIVERSITY_CLASS_LIMIT))
             continue
 
         selected.append((candidate, score, keyword))
+        selected_keys.add(key)
         group_counts[group_id] = group_counts.get(group_id, 0) + 1
 
     return selected, rejected

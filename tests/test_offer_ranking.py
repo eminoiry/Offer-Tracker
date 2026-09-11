@@ -312,27 +312,52 @@ class TestDiversity:
     def test_select_diverse_limits_beleza_to_three(self, diversity_config):
         winners = [
             (
-                _good_candidate(productName="Shampoo Top", commissionRate="0.12"),
+                _good_candidate(
+                    productName="Shampoo Top",
+                    commissionRate="0.12",
+                    itemId="b1",
+                    productLink="https://shopee.com.br/b1-i.1.1",
+                ),
                 25.0,
                 "shampoo",
             ),
             (
-                _good_candidate(productName="Creme 1", commissionRate="0.11"),
+                _good_candidate(
+                    productName="Creme 1",
+                    commissionRate="0.11",
+                    itemId="b2",
+                    productLink="https://shopee.com.br/b2-i.1.2",
+                ),
                 24.0,
                 "creme hidratante",
             ),
             (
-                _good_candidate(productName="Creme 2", commissionRate="0.10"),
+                _good_candidate(
+                    productName="Creme 2",
+                    commissionRate="0.10",
+                    itemId="b3",
+                    productLink="https://shopee.com.br/b3-i.1.3",
+                ),
                 23.0,
                 "creme hidratante",
             ),
             (
-                _good_candidate(productName="Perfume X", commissionRate="0.09"),
+                _good_candidate(
+                    productName="Perfume X",
+                    commissionRate="0.09",
+                    itemId="b4",
+                    productLink="https://shopee.com.br/b4-i.1.4",
+                ),
                 22.0,
                 "perfume",
             ),
             (
-                _good_candidate(productName="Creme 3", commissionRate="0.08"),
+                _good_candidate(
+                    productName="Creme 3",
+                    commissionRate="0.08",
+                    itemId="b5",
+                    productLink="https://shopee.com.br/b5-i.1.5",
+                ),
                 21.0,
                 "creme hidratante",
             ),
@@ -363,6 +388,55 @@ class TestDiversity:
         selected, _rejected = select_diverse(creatinas, diversity_config, max_offers=15)
         assert len(selected) == 1
         assert selected[0][2] == "creatina"
+
+    def test_select_diverse_round_robin_includes_other_group(self):
+        diversity_config = DiversityConfig(
+            max_per_source_keyword=3,
+            groups=(
+                DiversityGroup(
+                    id="beleza",
+                    keywords=("shampoo", "creme hidratante", "perfume"),
+                    max_offers=3,
+                ),
+                DiversityGroup(id="cozinha", keywords=("air fryer",), max_offers=3),
+            ),
+            keyword_to_group={
+                "shampoo": "beleza",
+                "creme hidratante": "beleza",
+                "perfume": "beleza",
+                "air fryer": "cozinha",
+            },
+            group_max={"beleza": 3, "cozinha": 3},
+        )
+        winners = [
+            (
+                _good_candidate(
+                    productName=f"Beleza {i}",
+                    itemId=f"bel{i}",
+                    productLink=f"https://shopee.com.br/bel{i}-i.1.{i}",
+                ),
+                50.0 - i,
+                "shampoo",
+            )
+            for i in range(5)
+        ]
+        winners.append(
+            (
+                _good_candidate(
+                    productName="Air Fryer Barato",
+                    itemId="coz1",
+                    productLink="https://shopee.com.br/coz1-i.1.1",
+                ),
+                10.0,
+                "air fryer",
+            )
+        )
+
+        selected, _rejected = select_diverse(winners, diversity_config, max_offers=4)
+        keywords = [kw for _c, _s, kw in selected]
+
+        assert "air fryer" in keywords
+        assert len(selected) == 4
 
     def test_winners_per_keyword_takes_best_only(self, rules, blocked):
         by_kw = {

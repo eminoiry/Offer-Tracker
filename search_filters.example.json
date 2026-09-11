@@ -118,7 +118,7 @@
     "fallback_to_markers": true
   },
   "diversity": {
-    "max_per_source_keyword": 1,
+    "max_per_source_keyword": 3,
     "groups": [
       {
         "id": "cozinha",
@@ -174,34 +174,56 @@
       {
         "id": "beleza",
         "keywords": [
-          "creme hidratante",
-          "protetor solar",
-          "shampoo",
-          "serum facial",
-          "secador de cabelo",
-          "barbeador eletrico",
-          "perfume"
+          "O Boticário",
+          "Natura",
+          "Avon",
+          "L'Oréal Paris",
+          "Nivea",
+          "Eudora",
+          "Garnier",
+          "Salon Line",
+          "Jequiti",
+          "Quem Disse, Berenice?",
+          "Principia",
+          "Dove",
+          "Rexona",
+          "Tressemé",
+          "WePink",
+          "Vult",
+          "La Roche-Posay",
+          "Vichy",
+          "Creamy Skincare",
+          "CeraVe",
+          "Bioderma",
+          "Pantene",
+          "Neutrogena",
+          "Elseve"
         ],
-        "max_offers": 3
+        "max_offers": 2
       },
       {
         "id": "suplementos",
         "keywords": [
-          "creatina",
-          "whey",
-          "vitaminas",
-          "termogenico",
-          "termogênico",
-          "pré-treino",
-          "bcaa",
-          "vitamina c",
-          "vitamina b",
-          "vitamina b12",
-          "ômega 3",
-          "multivitaminico",
-          "multivitamínico"
+          "Max Titanium",
+          "Integralmedica",
+          "Growth",
+          "Dux Nutrition",
+          "Black Skull",
+          "Soldiers Nutrition",
+          "Dark Lab",
+          "Vitafor",
+          "FTW",
+          "Probiótica",
+          "Adaptogen",
+          "Gatorade",
+          "Powerade",
+          "YoPro",
+          "Piracanjuba Whey",
+          "Lavitan",
+          "Centrum",
+          "Targifor"
         ],
-        "max_offers": 3
+        "max_offers": 2
       }
     ]
   },
@@ -209,6 +231,6 @@
   "dedup_hours": 24,
   "scheduler_publish": {
     "min_new_offers": 10,
-    "max_repeat_refreshes": 5
+    "max_repeat_refreshes": 3
   }
 }
