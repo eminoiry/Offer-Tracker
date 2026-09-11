@@ -9,9 +9,27 @@ from telegram.constants import ParseMode
 from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 
 from adapters.mercadolivre import MercadoLivreAdapter, SharedCartNotSupportedError
+from adapters.shopee import ShopeeAdapter
+from bot.help_texts import (
+    args_are_only_help_meta,
+    args_contain_help,
+    general_help,
+    search_admin_help,
+    search_admin_usage_short,
+    search_help,
+    search_usage_short,
+    start_message,
+)
 from config import Settings
+from core.bot_search import (
+    AdminSearchFlags,
+    BotSearchResult,
+    parse_admin_flags,
+    run_bot_search,
+)
 from core.models import DealData
 from core.monitor import LogLevel, event_bus
+from core.offer_ranking import get_candidate_price, load_search_filters
 from core.router import AffiliateRouter
 from core.scheduler import run_scheduled_search
 
@@ -45,9 +63,12 @@ class TelegramDealsBot:
 
         app = Application.builder().token(token).build()
         app.add_handler(CommandHandler("start", self.cmd_start))
+        app.add_handler(CommandHandler("help", self.cmd_help))
         app.add_handler(CommandHandler("status", self.cmd_status))
         app.add_handler(CommandHandler("post", self.cmd_post))
         app.add_handler(CommandHandler("buscar_agora", self.cmd_buscar_agora))
+        app.add_handler(CommandHandler("search", self.cmd_search))
+        app.add_handler(CommandHandler("search_admin", self.cmd_search_admin))
         app.add_handler(
             MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_message)
         )
@@ -55,19 +76,10 @@ class TelegramDealsBot:
         return app
 
     async def cmd_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        if self._is_admin(update):
-            await update.message.reply_text(
-                "Offer Tracker Bot (Admin)\n\n"
-                "Envie um link de produto ou use:\n"
-                "/post <url> — publica oferta no canal\n"
-                "/buscar_agora — busca automática Shopee (grade)\n"
-                "/status — status do monitoramento"
-            )
-        else:
-            await update.message.reply_text(
-                "Offer Tracker Bot\n\n"
-                "Envie um link de produto Shopee ou Mercado Livre."
-            )
+        await update.message.reply_text(start_message(self._is_admin(update)))
+
+    async def cmd_help(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        await update.message.reply_text(general_help(self._is_admin(update)))
 
     async def cmd_status(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_admin(update):
@@ -91,6 +103,122 @@ class TelegramDealsBot:
             await update.message.reply_text("Uso: /post <url>")
             return
         await self._process_url(update, context.args[0])
+
+    def _get_shopee_adapter(self) -> ShopeeAdapter:
+        for adapter in self.router.adapters:
+            if isinstance(adapter, ShopeeAdapter):
+                return adapter
+        raise RuntimeError("Shopee adapter is not configured")
+
+    async def cmd_search(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        args = list(context.args or [])
+        if args_contain_help(args):
+            await update.message.reply_text(search_help(self._is_admin(update)))
+            return
+        if not args:
+            await update.message.reply_text(search_usage_short())
+            return
+        query = " ".join(args).strip()
+        if query.lower() in ("--help", "-h", "help"):
+            await update.message.reply_text(search_help(self._is_admin(update)))
+            return
+        await self._run_search_command(update, query)
+
+    async def cmd_search_admin(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        if not self._is_admin(update):
+            await update.message.reply_text("Acesso negado.")
+            return
+        args = list(context.args or [])
+        if args_contain_help(args) or args_are_only_help_meta(args):
+            await update.message.reply_text(search_admin_help())
+            return
+        if not args:
+            await update.message.reply_text(search_admin_usage_short())
+            return
+        flags, terms = parse_admin_flags(args)
+        if not terms:
+            if args_contain_help(args) or args_are_only_help_meta(args):
+                await update.message.reply_text(search_admin_help())
+                return
+            await update.message.reply_text("Informe um termo ou link após as flags.")
+            return
+        query = " ".join(terms).strip()
+        if query.lower() in ("--help", "-h", "help"):
+            await update.message.reply_text(search_admin_help())
+            return
+        await self._run_search_command(update, query, admin_flags=flags)
+
+    async def _run_search_command(
+        self,
+        update: Update,
+        query: str,
+        *,
+        admin_flags: AdminSearchFlags | None = None,
+    ) -> None:
+        await update.message.reply_chat_action("typing")
+        try:
+            config = load_search_filters(self.settings.search_filters_path)
+            shopee = self._get_shopee_adapter()
+            run = await run_bot_search(
+                shopee,
+                self.router,
+                query,
+                config,
+                admin_flags=admin_flags,
+            )
+        except Exception as exc:
+            event_bus.log(
+                f"/search failed: {exc}",
+                level=LogLevel.ERROR,
+                source="telegram",
+            )
+            await update.message.reply_text(
+                "Falha ao buscar ofertas. Verifique os logs do dashboard."
+            )
+            return
+
+        if run.errors:
+            await update.message.reply_text(
+                "Não foi possível completar a busca. Tente novamente em instantes."
+            )
+            return
+
+        if not run.results:
+            await update.message.reply_text(
+                f"Nenhuma oferta encontrada para “{run.keyword}” com os filtros atuais."
+            )
+            return
+
+        username = update.effective_user.username if update.effective_user else "?"
+        event_bus.log(
+            f"Search by @{username}: keyword={run.keyword!r} "
+            f"results={len(run.results)} rejected={run.rejected_count}",
+            source="telegram",
+        )
+
+        for item in run.results:
+            await update.message.reply_chat_action("typing")
+            await self._send_search_result_dm(update, item)
+
+    async def _send_search_result_dm(
+        self, update: Update, item: BotSearchResult
+    ) -> None:
+        if item.deal is not None:
+            public_url = self._deal_public_url(item.deal)
+            text = self._format_deal_preview(item.deal, public_url)
+        else:
+            public_url = item.public_url
+            text = self._format_candidate_preview(item.candidate, public_url)
+
+        await update.message.reply_text(
+            text,
+            parse_mode=ParseMode.HTML,
+            disable_web_page_preview=False,
+        )
 
     async def cmd_buscar_agora(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
@@ -242,6 +370,24 @@ class TelegramDealsBot:
             lines.append(f"🔥 {deal.discount_percent:.0f}% OFF")
         lines.append(f"\n<i>{marketplace_name}</i>")
         return "\n".join(lines)
+
+    @staticmethod
+    def _format_candidate_preview(candidate: dict, public_url: str) -> str:
+        title = str(candidate.get("productName") or "Produto Shopee")
+        price = get_candidate_price(candidate)
+        discount_raw = candidate.get("priceDiscountRate")
+        discount = ""
+        try:
+            if discount_raw is not None and float(discount_raw) > 0:
+                discount = f" ({float(discount_raw):.0f}% off)"
+        except (TypeError, ValueError):
+            pass
+        return (
+            f"✅ <b>{title}</b>\n"
+            f"R$ {price:,.2f}{discount}\n"
+            f"Fonte: Shopee\n"
+            f"<a href='{public_url}'>Ver produto na Shopee</a>"
+        )
 
     @staticmethod
     def _format_deal_preview(deal: DealData, public_url: str) -> str:

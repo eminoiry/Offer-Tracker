@@ -288,6 +288,189 @@ async def test_cmd_buscar_agora_denied_for_non_admin(bot: TelegramDealsBot):
 
 
 @pytest.mark.asyncio
+async def test_cmd_help_user_vs_admin(bot: TelegramDealsBot):
+    user_update = MagicMock()
+    user_update.effective_user.username = "regular_user"
+    user_update.message.reply_text = AsyncMock()
+
+    admin_update = MagicMock()
+    admin_update.effective_user.username = "admin_user"
+    admin_update.message.reply_text = AsyncMock()
+
+    context = MagicMock()
+
+    await bot.cmd_help(user_update, context)
+    await bot.cmd_help(admin_update, context)
+
+    user_text = user_update.message.reply_text.await_args.args[0]
+    admin_text = admin_update.message.reply_text.await_args.args[0]
+    assert "/search" in user_text
+    assert "/buscar_agora" not in user_text
+    assert "/buscar_agora" in admin_text
+    assert "/search_admin" in admin_text
+
+
+@pytest.mark.asyncio
+async def test_cmd_search_help_does_not_run_search(bot: TelegramDealsBot):
+    update = MagicMock()
+    update.effective_user.username = "user1"
+    update.message.reply_text = AsyncMock()
+    context = MagicMock()
+    context.args = ["--help"]
+
+    with patch("bot.telegram_bot.run_bot_search", new=AsyncMock()) as search_mock:
+        await bot.cmd_search(update, context)
+
+    search_mock.assert_not_awaited()
+    assert "/search <termo" in update.message.reply_text.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_cmd_search_help_admin_includes_search_admin(bot: TelegramDealsBot):
+    update = MagicMock()
+    update.effective_user.username = "admin_user"
+    update.message.reply_text = AsyncMock()
+    context = MagicMock()
+    context.args = ["--help"]
+
+    await bot.cmd_search(update, context)
+
+    assert "/search_admin --help" in update.message.reply_text.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_cmd_search_admin_help_denied_for_non_admin(bot: TelegramDealsBot):
+    update = MagicMock()
+    update.effective_user.username = "regular_user"
+    update.message.reply_text = AsyncMock()
+    context = MagicMock()
+    context.args = ["--help"]
+
+    await bot.cmd_search_admin(update, context)
+
+    assert "Acesso negado" in update.message.reply_text.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_cmd_search_admin_help_lists_flags(bot: TelegramDealsBot):
+    update = MagicMock()
+    update.effective_user.username = "admin_user"
+    update.message.reply_text = AsyncMock()
+    context = MagicMock()
+    context.args = ["--help"]
+
+    with patch("bot.telegram_bot.run_bot_search", new=AsyncMock()) as search_mock:
+        await bot.cmd_search_admin(update, context)
+
+    search_mock.assert_not_awaited()
+    text = update.message.reply_text.await_args.args[0]
+    assert "--sem-afiliado" in text
+    assert "--ordem=preco" in text
+
+
+@pytest.mark.asyncio
+async def test_cmd_search_empty_args_shows_usage(bot: TelegramDealsBot):
+    update = MagicMock()
+    update.message.reply_text = AsyncMock()
+    context = MagicMock()
+    context.args = []
+
+    await bot.cmd_search(update, context)
+
+    text = update.message.reply_text.await_args.args[0]
+    assert "Uso: /search" in text
+    assert "/search --help" in text
+
+
+@pytest.mark.asyncio
+async def test_cmd_search_sends_sequential_previews(bot: TelegramDealsBot):
+    from core.bot_search import BotSearchResult, BotSearchRun
+
+    deal = _make_deal(slug="search-offer")
+    run = BotSearchRun(
+        keyword="fone",
+        results=[
+            BotSearchResult(candidate={}, deal=deal, public_url="", score=1.0),
+            BotSearchResult(candidate={}, deal=deal, public_url="", score=0.5),
+        ],
+    )
+
+    update = MagicMock()
+    update.effective_user.username = "user1"
+    update.message.reply_chat_action = AsyncMock()
+    update.message.reply_text = AsyncMock()
+    context = MagicMock()
+    context.args = ["fone bluetooth"]
+
+    with patch("bot.telegram_bot.load_search_filters"), patch.object(
+        bot, "_get_shopee_adapter", return_value=MagicMock()
+    ), patch(
+        "bot.telegram_bot.run_bot_search", new=AsyncMock(return_value=run)
+    ):
+        await bot.cmd_search(update, context)
+
+    assert update.message.reply_text.await_count == 2
+    for call in update.message.reply_text.await_args_list:
+        assert call.kwargs.get("disable_web_page_preview") is False
+
+
+@pytest.mark.asyncio
+async def test_cmd_search_admin_denied_for_non_admin(bot: TelegramDealsBot):
+    update = MagicMock()
+    update.effective_user.username = "regular_user"
+    update.message.reply_text = AsyncMock()
+    context = MagicMock()
+    context.args = ["fone"]
+
+    await bot.cmd_search_admin(update, context)
+
+    assert "Acesso negado" in update.message.reply_text.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_cmd_search_admin_sem_afiliado_preview(bot: TelegramDealsBot):
+    from core.bot_search import BotSearchResult, BotSearchRun
+
+    candidate = {
+        "productName": "Furadeira",
+        "priceMin": "199.90",
+        "productLink": "https://shopee.com.br/furadeira-i.1.9",
+    }
+    run = BotSearchRun(
+        keyword="furadeira",
+        results=[
+            BotSearchResult(
+                candidate=candidate,
+                deal=None,
+                public_url=candidate["productLink"],
+                score=1.0,
+            )
+        ],
+    )
+
+    update = MagicMock()
+    update.effective_user.username = "admin_user"
+    update.message.reply_chat_action = AsyncMock()
+    update.message.reply_text = AsyncMock()
+    context = MagicMock()
+    context.args = ["--sem-afiliado", "furadeira"]
+
+    with patch("bot.telegram_bot.load_search_filters"), patch.object(
+        bot, "_get_shopee_adapter", return_value=MagicMock()
+    ), patch(
+        "bot.telegram_bot.run_bot_search", new=AsyncMock(return_value=run)
+    ) as search_mock:
+        await bot.cmd_search_admin(update, context)
+
+    search_mock.assert_awaited_once()
+    admin_flags = search_mock.await_args.kwargs["admin_flags"]
+    assert admin_flags.sem_afiliado is True
+    text = update.message.reply_text.await_args.args[0]
+    assert "Furadeira" in text
+    assert candidate["productLink"] in text
+
+
+@pytest.mark.asyncio
 async def test_single_product_still_uses_resolve(bot: TelegramDealsBot):
     deal = _make_deal(site_synced=False, slug="single-product")
     bot.router.resolve = AsyncMock(return_value=deal)

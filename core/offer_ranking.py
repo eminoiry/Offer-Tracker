@@ -75,6 +75,60 @@ class ShopeeSearchRules:
 
 
 @dataclass(frozen=True)
+class SearchRuleOverrides:
+    """Optional thresholds for /search_admin (None = keep base rule)."""
+
+    disable_all: bool = False
+    min_commission_rate: float | None = None
+    min_discount_percent: float | None = None
+    min_sales: int | None = None
+    min_rating: float | None = None
+    max_price: float | None = None
+
+
+def merge_search_rules(
+    base: ShopeeSearchRules,
+    overrides: SearchRuleOverrides | None,
+) -> ShopeeSearchRules:
+    """Apply admin overrides on top of search_filters.shopee rules."""
+    if overrides is None:
+        return base
+    if overrides.disable_all:
+        return ShopeeSearchRules(
+            min_commission_rate=0.0,
+            min_discount_percent=0.0,
+            min_sales=0,
+            min_rating=0.0,
+            max_price=999_999.0,
+            is_key_seller=base.is_key_seller,
+            is_ams_offer=base.is_ams_offer,
+            pages_per_keyword=base.pages_per_keyword,
+            limit_per_page=base.limit_per_page,
+            sort_type=base.sort_type,
+        )
+    return ShopeeSearchRules(
+        min_commission_rate=(
+            overrides.min_commission_rate
+            if overrides.min_commission_rate is not None
+            else base.min_commission_rate
+        ),
+        min_discount_percent=(
+            overrides.min_discount_percent
+            if overrides.min_discount_percent is not None
+            else base.min_discount_percent
+        ),
+        min_sales=overrides.min_sales if overrides.min_sales is not None else base.min_sales,
+        min_rating=overrides.min_rating if overrides.min_rating is not None else base.min_rating,
+        max_price=overrides.max_price if overrides.max_price is not None else base.max_price,
+        is_key_seller=base.is_key_seller,
+        is_ams_offer=base.is_ams_offer,
+        pages_per_keyword=base.pages_per_keyword,
+        limit_per_page=base.limit_per_page,
+        sort_type=base.sort_type,
+    )
+
+
+@dataclass(frozen=True)
 class DiversityGroup:
     id: str
     keywords: tuple[str, ...]
@@ -448,10 +502,11 @@ def score_deal(
     *,
     domestic_shipping_enabled: bool = True,
     fallback_to_markers: bool = True,
+    apply_blocked_keywords: bool = True,
 ) -> tuple[float | None, str | None]:
     """Return (score, reject_reason). score is None when the candidate is rejected."""
     product_name = get_product_name(candidate)
-    if is_blocked_by_content(product_name, blocked_keywords):
+    if apply_blocked_keywords and is_blocked_by_content(product_name, blocked_keywords):
         return None, REJECT_BLOCKED_KEYWORD
 
     markers = international_markers if international_markers is not None else []
@@ -502,6 +557,7 @@ def rank_candidates(
     *,
     domestic_shipping_enabled: bool = True,
     fallback_to_markers: bool = True,
+    apply_blocked_keywords: bool = True,
 ) -> tuple[list[tuple[dict[str, Any], float]], list[tuple[dict[str, Any], str]]]:
     """Return (accepted ranked by score desc, rejected with reason)."""
     accepted: list[tuple[dict[str, Any], float]] = []
@@ -515,6 +571,7 @@ def rank_candidates(
             international_markers,
             domestic_shipping_enabled=domestic_shipping_enabled,
             fallback_to_markers=fallback_to_markers,
+            apply_blocked_keywords=apply_blocked_keywords,
         )
         if score is None:
             rejected.append((candidate, reason or "unknown"))
@@ -534,6 +591,7 @@ def select_top(
     *,
     domestic_shipping_enabled: bool = True,
     fallback_to_markers: bool = True,
+    apply_blocked_keywords: bool = True,
 ) -> list[dict[str, Any]]:
     ranked, _ = rank_candidates(
         candidates,
@@ -543,6 +601,7 @@ def select_top(
         international_markers,
         domestic_shipping_enabled=domestic_shipping_enabled,
         fallback_to_markers=fallback_to_markers,
+        apply_blocked_keywords=apply_blocked_keywords,
     )
     return [candidate for candidate, _score in ranked]
 
@@ -556,6 +615,7 @@ def select_winners_per_keyword(
     *,
     domestic_shipping_enabled: bool = True,
     fallback_to_markers: bool = True,
+    apply_blocked_keywords: bool = True,
 ) -> tuple[list[tuple[dict[str, Any], float, str]], list[tuple[dict[str, Any], str]]]:
     """Best N candidates per search keyword after filters."""
     winners: list[tuple[dict[str, Any], float, str]] = []
@@ -570,6 +630,7 @@ def select_winners_per_keyword(
             international_markers=international_markers,
             domestic_shipping_enabled=domestic_shipping_enabled,
             fallback_to_markers=fallback_to_markers,
+            apply_blocked_keywords=apply_blocked_keywords,
         )
         rejected.extend(keyword_rejected)
         for candidate, score in accepted:

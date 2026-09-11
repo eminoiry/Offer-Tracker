@@ -142,6 +142,14 @@ class TestBlockedKeywords:
         assert score is None
         assert reason == REJECT_BLOCKED_KEYWORD
 
+    def test_score_skips_blocked_when_disabled(self, rules, blocked):
+        candidate = _good_candidate(productName="Brinquedo Sexual Adulto")
+        score, reason = score_deal(
+            candidate, rules, blocked, apply_blocked_keywords=False
+        )
+        assert reason != REJECT_BLOCKED_KEYWORD
+        assert score is not None
+
 
 class TestHardFilters:
     def test_low_commission(self, rules, blocked):

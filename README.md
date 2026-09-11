@@ -383,10 +383,29 @@ Na primeira execucao, o usuario `admin` e criado automaticamente com uma senha a
 | Comando | Quem | Descricao |
 |---------|------|-----------|
 | `/start` | Todos | Mensagem de boas-vindas |
+| `/help` | Todos | Lista comandos disponiveis (admin ve mais) |
 | `/status` | Admin | Status do sistema (conexao, sessao ML, stats) |
 | `/post` | Admin | Forca post de um link especifico |
+| `/search <termo ou link>` | Todos | Busca ate 5 ofertas Shopee (LP do site, preview OG) |
+| `/search --help` | Todos | Ajuda da busca (admin ve referencia ao search_admin) |
+| `/search_admin [flags] <termo>` | Admin | Busca com filtros opcionais (`--sem-afiliado`, `--sem-filtros`, etc.) |
+| `/search_admin --help` | Admin | Lista completa de flags |
 | `/buscar_agora` | Admin | Executa busca automatica Shopee e publica na grade |
-| *link qualquer* | Todos | Converte link -> afiliado e posta no canal |
+| *link Shopee/ML (sem comando)* | Todos | Converte link por `itemId` e gera LP (nao e `/search`) |
+
+### Limitacoes do `/search`
+
+O `/search` usa `productOfferV2(keyword)` da API de afiliados Shopee — **nao** e a busca do
+site nem a navegacao por categoria do painel de afiliados.
+
+| Fluxo | Comportamento |
+|-------|----------------|
+| **Link direto** no chat (sem comando) | Converte por `itemId`; funciona para a maioria dos produtos comissionaveis |
+| **`/search` com termo** | Busca por keyword; ok para categorias genericas (eletronicos, casa, etc.) |
+| **`/search` com link** | Deriva keyword do titulo e busca *similares* — pode retornar vazio mesmo quando o link converte |
+| **Produtos +18 / bem-estar sexual** | Descoberta por termo costuma falhar (API retorna 0 ou itens irrelevantes); use link do painel de afiliados |
+
+Flags do `/search_admin` aceitam `-`, `--` e `—` (o Telegram pode trocar `--` por travessao).
 
 ---
 
@@ -396,13 +415,15 @@ Na primeira execucao, o usuario `admin` e criado automaticamente com uma senha a
 python -m pytest tests/ -v
 ```
 
-288 testes cobrindo (todos offline, sem rede real):
+360 testes cobrindo (todos offline, sem rede real):
 
 | Arquivo | # | O que testa |
 |---------|---|-------------|
 | `test_config.py` | 5 | Parsing de proxy_list |
 | `test_db.py` | 40 | SQLite init, slugify, insert, publish gate, dedup 24h, migracoes |
-| `test_offer_ranking.py` | 20 | Ranking: blocked, BR local, diversidade por grupo |
+| `test_bot_help.py` | 11 | Textos de /help e --help (incl. em dash Telegram) |
+| `test_bot_search.py` | 19 | /search: flags admin, rank sem blocklist, keyword from link, persist LP |
+| `test_offer_ranking.py` | 21 | Ranking: blocked, BR local, diversidade por grupo |
 | `test_health.py` | 2 | Endpoint `/health` |
 | `test_mercadolivre_adapter.py` | 75 | ML: HTTP fast path, createLink, captcha, shared-cart, degraded path |
 | `test_ml_cli.py` | 11 | Menu ML CLI: builders argv, status, wizard mock |
@@ -414,7 +435,7 @@ python -m pytest tests/ -v
 | `test_shopee.py` | 12 | Item ID, dominios, search_offers mock GraphQL |
 | `test_site_kv.py` | 5 | Fetch/remove ofertas no KV do site |
 | `test_site_sync.py` | 11 | POST /api/offers, publish gate |
-| `test_telegram_bot.py` | 17 | Bot: preview, post, /buscar_agora, shared-cart |
+| `test_telegram_bot.py` | 26 | Bot: preview, post, /search, /help, /buscar_agora, shared-cart |
 | `test_url_resolver.py` | 18 | Limpeza de params, deteccao de afiliado, extracao de IDs |
 | `test_web_admin.py` | 3 | Shutdown admin-only |
 | `test_web_review.py` | 13 | Review/publish/delete ofertas pendentes |

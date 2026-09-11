@@ -82,7 +82,9 @@
     "koksara",
     "abib",
     "nambuzin",
-    "numbuzin"
+    "numbuzin",
+    "vitrine",
+    "recondicionado"
   ],
   "international_markers": [
     "shopee internacional",
@@ -121,55 +123,115 @@
     "max_per_source_keyword": 3,
     "groups": [
       {
-        "id": "cozinha",
+        "id": "cozinha_eletros",
         "keywords": [
           "air fryer",
+          "liquidificador",
+          "cafeteira",
+          "Mondial",
+          "Britânia",
+          "Oster",
+          "Philips Walita"
+        ],
+        "max_offers": 2
+      },
+      {
+        "id": "cozinha_utensilios",
+        "keywords": [
           "jogo de panelas",
           "jogo de pratos",
           "jogo de talheres",
           "garrafa termica",
-          "liquidificador",
-          "cafeteira",
-          "organizador cozinha"
+          "organizador cozinha",
+          "Tramontina"
         ],
-        "max_offers": 3
+        "max_offers": 2
       },
       {
-        "id": "casa",
+        "id": "casa_textil",
         "keywords": [
           "jogo de cama",
           "edredom",
-          "jogo de toalhas",
+          "jogo de toalhas"
+        ],
+        "max_offers": 2
+      },
+      {
+        "id": "casa_eletros",
+        "keywords": [
           "robo aspirador",
           "ventilador",
-          "purificador de agua"
+          "purificador de agua",
+          "Electrolux",
+          "Mondial",
+          "WAP",
+          "Britânia"
         ],
-        "max_offers": 3
+        "max_offers": 2
       },
       {
         "id": "ferramentas",
         "keywords": [
           "furadeira",
           "parafusadeira",
-          "kit ferramentas"
+          "kit ferramentas",
+          "Bosch",
+          "Black Decker",
+          "Stanley",
+          "Makita",
+          "DeWalt"
         ],
-        "max_offers": 3
+        "max_offers": 2
       },
       {
-        "id": "eletronicos",
+        "id": "eletronicos_mobile",
         "keywords": [
-          "smartphone",
-          "smartwatch",
+          "apple iphone",
+          "samsung galaxy s",
+          "samsung galaxy a",
+          "samsung galaxy z",
+          "samsung galaxy m",
+          "xiaomi redmi note",
+          "poco x",
+          "apple ipad",
+          "samsung galaxy tab",
+          "motorola edge"
+        ],
+        "max_offers": 2
+      },
+      {
+        "id": "eletronicos_audio_wearables",
+        "keywords": [
+          "apple watch",
+          "apple airpods",
+          "samsung galaxy watch",
+          "samsung galaxy fit",
+          "mi band",
           "fone bluetooth",
           "caixa de som bluetooth",
+          "apple airtag",
+          "samsung smarttag"
+        ],
+        "max_offers": 2
+      },
+      {
+        "id": "eletronicos_pc_acessorios",
+        "keywords": [
+          "apple macbook",
+          "notebook",
+          "ssd",
+          "redragon",
+          "logitech",
+          "corsair",
+          "hyperx",
+          "razer",
           "power bank",
           "carregador turbo",
           "cabo usb c",
-          "notebook",
-          "ssd",
-          "camera de seguranca wifi"
+          "intelbras",
+          "camera ip wifi"
         ],
-        "max_offers": 3
+        "max_offers": 2
       },
       {
         "id": "beleza",
@@ -191,7 +253,6 @@
           "WePink",
           "Vult",
           "La Roche-Posay",
-          "Vichy",
           "Creamy Skincare",
           "CeraVe",
           "Bioderma",
@@ -199,7 +260,7 @@
           "Neutrogena",
           "Elseve"
         ],
-        "max_offers": 2
+        "max_offers": 3
       },
       {
         "id": "suplementos",
@@ -223,7 +284,7 @@
           "Centrum",
           "Targifor"
         ],
-        "max_offers": 2
+        "max_offers": 3
       }
     ]
   },
