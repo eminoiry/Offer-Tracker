@@ -352,7 +352,7 @@ cp search_filters.example.json data/search_filters.json
 # Disparo manual (admin no Telegram):
 /buscar_agora
 
-# Cron automatico no startup: 9h, 15h e 21h (America/Sao_Paulo)
+# Cron automatico no startup: 8h, 11h, 14h, 17h, 20h (America/Sao_Paulo)
 ```
 
 ### 4. Iniciar

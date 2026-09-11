@@ -53,14 +53,14 @@ async def lifespan(app: FastAPI):
 
     scheduler.add_job(
         _scheduled_search_job,
-        CronTrigger(hour="9,15,21", minute=0),
+        CronTrigger(hour="8,11,14,17,20", minute=0),
         id="shopee_scheduled_search",
         replace_existing=True,
     )
     scheduler.start()
     app.state.scheduler = scheduler
     event_bus.log(
-        "Scheduler registered: Shopee search at 9h, 15h, 21h (America/Sao_Paulo)",
+        "Scheduler registered: Shopee search at 8h, 11h, 14h, 17h, 20h (America/Sao_Paulo)",
         source="scheduler",
     )
 
