@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 BOT_SEARCH_MAX_RESULTS = 5
 SHOPEE_SORT_COMMISSION_DESC = 5
-SHOPEE_SORT_PRICE_ASC = 2
+SHOPEE_SORT_PRICE_ASC = 4
 
 _KEYWORD_STOPWORDS = frozenset(
     {

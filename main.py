@@ -18,7 +18,7 @@ import notifications
 from core.db import check_schema_compatibility, init_db
 from core.monitor import LogLevel, event_bus
 from core.router import AffiliateRouter
-from core.scheduler import run_scheduled_search
+from core.scheduler import run_scheduled_search_with_notice
 from web.auth import rotate_secret_key
 from web.routes import router as web_router
 
@@ -42,14 +42,7 @@ async def lifespan(app: FastAPI):
     scheduler = AsyncIOScheduler(timezone="America/Sao_Paulo")
 
     async def _scheduled_search_job() -> None:
-        try:
-            await run_scheduled_search(router)
-        except Exception as exc:
-            event_bus.log(
-                f"Scheduled search job failed: {exc}",
-                level=LogLevel.ERROR,
-                source="scheduler",
-            )
+        await run_scheduled_search_with_notice(router)
 
     scheduler.add_job(
         _scheduled_search_job,

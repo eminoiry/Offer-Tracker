@@ -403,3 +403,59 @@ class TestRunScheduledSearch:
         assert result.published == 0
         assert result.refreshed == 1
         router.resolve.assert_not_called()
+
+
+class TestSchedulerNotice:
+    """Task 16 — aviso curto aos admins a cada rodada do cron."""
+
+    def test_short_summary_text(self):
+        from core.scheduler import SchedulerRunResult, short_summary_text
+
+        result = SchedulerRunResult(published=8, refreshed=3)
+        assert short_summary_text(result, "11h") == "Rodada 11h: 8 novas, 3 atualizadas na grade"
+
+    def test_short_summary_text_with_failures(self):
+        from core.scheduler import SchedulerRunResult, short_summary_text
+
+        result = SchedulerRunResult(published=1, publish_failed=2, errors=["x"])
+        text = short_summary_text(result, "8h")
+        assert "2 falhas ao publicar" in text
+        assert "1 erros" in text
+
+    @pytest.mark.asyncio
+    async def test_job_notifies_admins_on_success(self, monkeypatch):
+        import core.scheduler as sched
+
+        sent = []
+
+        async def fake_search(router):
+            return sched.SchedulerRunResult(published=2, refreshed=1)
+
+        async def fake_notify(message):
+            sent.append(message)
+            return True
+
+        monkeypatch.setattr(sched, "run_scheduled_search", fake_search)
+        monkeypatch.setattr(sched.notifications, "notify_admins", fake_notify)
+        await sched.run_scheduled_search_with_notice(object())
+        assert len(sent) == 1
+        assert "2 novas, 1 atualizadas" in sent[0]
+
+    @pytest.mark.asyncio
+    async def test_job_notifies_admins_on_failure(self, monkeypatch):
+        import core.scheduler as sched
+
+        sent = []
+
+        async def boom(router):
+            raise RuntimeError("shopee fora")
+
+        async def fake_notify(message):
+            sent.append(message)
+            return True
+
+        monkeypatch.setattr(sched, "run_scheduled_search", boom)
+        monkeypatch.setattr(sched.notifications, "notify_admins", fake_notify)
+        await sched.run_scheduled_search_with_notice(object())
+        assert len(sent) == 1
+        assert "FALHOU" in sent[0] and "shopee fora" in sent[0]

@@ -5,8 +5,11 @@ from __future__ import annotations
 import logging
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
+import notifications
 from adapters.shopee import ShopeeAdapter
 from config import Settings, get_settings
 from core.db import get_offer_by_slug, update_offer_prices
@@ -49,6 +52,19 @@ class SchedulerRunResult:
         if self.errors:
             lines.append(f"Erros: {len(self.errors)}")
         return "\n".join(lines)
+
+
+def short_summary_text(result: SchedulerRunResult, label: str) -> str:
+    """One-line Telegram notice for cron runs (Task 16)."""
+    text = (
+        f"Rodada {label}: {result.published} novas, "
+        f"{result.refreshed} atualizadas na grade"
+    )
+    if result.publish_failed:
+        text += f" ({result.publish_failed} falhas ao publicar)"
+    if result.errors:
+        text += f" ({len(result.errors)} erros)"
+    return text
 
 
 def _get_shopee_adapter(router: AffiliateRouter) -> ShopeeAdapter:
@@ -282,3 +298,19 @@ async def run_scheduled_search(
         source="scheduler",
     )
     return result
+
+
+async def run_scheduled_search_with_notice(router: AffiliateRouter) -> None:
+    """Cron entrypoint: run the search and send a one-line notice to admins (Task 16)."""
+    label = datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%Hh")
+    try:
+        result = await run_scheduled_search(router)
+    except Exception as exc:
+        event_bus.log(
+            f"Scheduled search job failed: {exc}",
+            level=LogLevel.ERROR,
+            source="scheduler",
+        )
+        await notifications.notify_admins(f"Rodada {label} FALHOU: {exc}")
+        return
+    await notifications.notify_admins(short_summary_text(result, label))
