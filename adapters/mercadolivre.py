@@ -23,6 +23,8 @@ logger = logging.getLogger(__name__)
 
 SESSION_EXPIRY_NOTIFICATION_COOLDOWN = timedelta(minutes=30)
 ML_PRODUCT_PATH_RE = re.compile(r"/(?:p|up)/MLB", re.IGNORECASE)
+# Anúncio direto (Task 17): /MLB-6253566462-titulo-_JM ou /MLB6253566462
+ML_ITEM_LISTING_PATH_RE = re.compile(r"^/MLB-?\d+", re.IGNORECASE)
 ML_SHARED_CART_PATH_RE = re.compile(r"/gz/cart/.*shared-cart", re.IGNORECASE)
 ML_MLB_ID_IN_PATH_RE = re.compile(r"/(?:p|up)/(MLB[^/?#]+)", re.IGNORECASE)
 ML_MLB_ID_RE = re.compile(r"MLB\d+", re.IGNORECASE)
@@ -768,7 +770,8 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
 
     @staticmethod
     def _is_ml_product_path(url: str) -> bool:
-        return bool(ML_PRODUCT_PATH_RE.search(urlparse(url).path))
+        path = urlparse(url).path
+        return bool(ML_PRODUCT_PATH_RE.search(path) or ML_ITEM_LISTING_PATH_RE.search(path))
 
     @staticmethod
     def _canonical_from_page_url(page_url: str, fallback: str) -> str:
@@ -860,14 +863,6 @@ class MercadoLivreAdapter(BaseMarketplaceAdapter):
         for pattern in canonical_patterns:
             for match in re.finditer(pattern, html, re.IGNORECASE):
                 add_url(match.group(1))
-
-        for match in re.finditer(
-            r'"(?:item_id|id)"\s*:\s*"(MLB\d+)"', html, re.IGNORECASE
-        ):
-            item_id = match.group(1).upper()
-            if item_id in seen_keys:
-                continue
-            add_url(f"https://www.mercadolivre.com.br/p/{item_id}")
 
         return results
 

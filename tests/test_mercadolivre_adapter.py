@@ -1204,7 +1204,7 @@ class TestSharedCartUrlHelpers:
             "?key=abc123"
         )
         urls = adapter._extract_all_product_urls_from_html(html, base)
-        assert len(urls) == 4
+        assert len(urls) == 3
         assert all("sid=cart" not in url for url in urls)
         assert all("pdp_filters" not in url for url in urls)
         assert "https://www.mercadolivre.com.br/produto-a/p/MLB11111111" in urls
@@ -1212,7 +1212,8 @@ class TestSharedCartUrlHelpers:
         assert (
             "https://www.mercadolivre.com.br/ngf5-pomada/up/MLBU2335372702" in urls
         )
-        assert "https://www.mercadolivre.com.br/p/MLB44444444" in urls
+        # Task 17: item_id solto no JSON NÃO vira URL /p/ inventada
+        assert "https://www.mercadolivre.com.br/p/MLB44444444" not in urls
 
     def test_extract_product_url_from_html_still_returns_first(self, adapter):
         html = (FIXTURES_DIR / "ml_shared_cart.html").read_text(encoding="utf-8")
@@ -1266,3 +1267,42 @@ class TestGetDealsFromSharedCart:
         mock_client_cls.assert_not_called()
         mock_browser.assert_not_called()
         mock_get.assert_not_called()
+
+
+# ===========================================================================
+# 17. Anúncio direto /MLB-<id>-slug (Task 17)
+# ===========================================================================
+
+ITEM_LISTING_URL = (
+    "https://produto.mercadolivre.com.br/MLB-6253566462-"
+    "calca-balo-god-feminina-lisa-pantalona-conforto-elegante-_JM"
+)
+
+
+class TestItemListingUrl:
+    def test_listing_url_is_product_path(self, adapter):
+        assert adapter._is_ml_product_path(ITEM_LISTING_URL)
+        assert adapter._is_ml_product_path("https://www.mercadolivre.com.br/MLB6253566462")
+
+    def test_non_product_paths_still_rejected(self, adapter):
+        assert not adapter._is_ml_product_path(
+            "https://www.mercadolivre.com.br/social/gabrieldepinho/lists"
+        )
+        assert not adapter._is_ml_product_path("https://www.mercadolivre.com.br/MLBabc")
+
+    def test_normalize_keeps_listing_url(self, adapter):
+        assert adapter._normalize_ml_product_url(ITEM_LISTING_URL) == ITEM_LISTING_URL
+
+    @pytest.mark.asyncio
+    async def test_canonical_returns_listing_url_without_http(self, adapter_with_session):
+        with patch("adapters.mercadolivre.httpx.AsyncClient") as mock_cls:
+            result = await adapter_with_session._resolve_canonical_product_url_via_http(
+                ITEM_LISTING_URL
+            )
+            mock_cls.assert_not_called()
+        assert result == ITEM_LISTING_URL
+
+    def test_html_item_id_does_not_invent_p_url(self, adapter):
+        html = '<script>{"id":"MLB6253566462","item_id":"MLB6253566462"}</script>'
+        urls = adapter._extract_all_product_urls_from_html(html, ITEM_LISTING_URL)
+        assert urls == []
