@@ -99,6 +99,9 @@ def clean_affiliate_params(url: str) -> str:
     """Remove known affiliate tracking parameters from URL."""
     parsed = urlparse(url)
     params = parse_qs(parsed.query, keep_blank_values=True)
+    # ML às vezes redireciona para /gz/account-verification?go=<produto>: o alvo real é o `go`.
+    if parsed.path.startswith("/gz/account-verification") and params.get("go"):
+        return clean_affiliate_params(params["go"][0])
     cleaned = {k: v for k, v in params.items() if k.lower() not in AFFILIATE_PARAMS}
     if cleaned == params:
         return url

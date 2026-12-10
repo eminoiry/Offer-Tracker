@@ -89,3 +89,14 @@ class TestExtractMlItemId:
     def test_no_match(self):
         url = "https://www.mercadolivre.com.br/produto"
         assert extract_ml_item_id(url) is None
+
+
+def test_clean_unwraps_ml_account_verification_go_param():
+    url = (
+        "https://www.mercadolivre.com.br/gz/account-verification?go="
+        "https%3A%2F%2Fwww.mercadolivre.com.br%2Fp%2FMLB78181309"
+        "%3Fmatt_tool%3D1%26pdp_filters%3Ditem_id%253AMLB5121737265&tid=abc"
+    )
+    result = clean_affiliate_params(url)
+    assert result.startswith("https://www.mercadolivre.com.br/p/MLB78181309")
+    assert "matt_tool" not in result and "account-verification" not in result
