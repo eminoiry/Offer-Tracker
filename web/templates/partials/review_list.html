@@ -1,81 +1,71 @@
+<div class="page-head" style="margin-bottom:12px">
+  <p class="page-sub" style="margin:0"><strong>{{ pending_count }}</strong> {{ "pendente" if pending_count == 1 else "pendentes" }} de publicação</p>
+  {% if pending_count > 0 %}
+  <button
+    type="button"
+    class="btn btn-danger"
+    hx-post="/api/offers/delete-all-pending"
+    hx-confirm="Remover todas as {{ pending_count }} ofertas pendentes do banco local? Não remove do site público."
+    hx-swap="none"
+    hx-disabled-elt="this"
+    hx-on::after-request="if(event.detail.successful){document.querySelector('.group')?.classList.add('leaving');setTimeout(()=>htmx.trigger('#review-list','refresh'),190)}"
+  >Remover todas</button>
+  {% endif %}
+</div>
+
 {% if offers %}
-<div class="space-y-4">
+<div class="group">
   {% for offer in offers %}
-  <article class="flex gap-4 p-4 rounded-lg bg-slate-950 border border-slate-800">
-    <div class="shrink-0 w-20 h-20 rounded-lg bg-slate-800 overflow-hidden flex items-center justify-center">
-      {% if offer.image_url %}
-      <img src="{{ offer.image_url }}" alt="" class="w-full h-full object-cover" />
-      {% else %}
-      <span class="text-xs text-slate-500">sem img</span>
-      {% endif %}
+  <article class="group-row">
+    <div class="thumb" aria-hidden="true">
+      {% if offer.image_url %}<img src="{{ offer.image_url }}" alt="" width="56" height="56" loading="lazy" />{% else %}◻︎{% endif %}
     </div>
-    <div class="flex-1 min-w-0 space-y-2">
-      <div class="flex flex-wrap items-start justify-between gap-2">
-        <h3 class="font-medium text-slate-100 leading-snug">{{ offer.title }}</h3>
-        <span class="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-400">{{ offer.source }}</span>
-      </div>
-      <div class="text-sm text-slate-300">
+
+    <div style="min-width:0">
+      <h3 class="row-title">{{ offer.title }}</h3>
+      <div class="row-meta">
+        <span class="price">R$&nbsp;{{ "%.2f"|format(offer.price)|replace(".", ",") }}</span>
         {% if offer.original_price and offer.original_price > offer.price %}
-        <span class="text-slate-500 line-through mr-2">R$ {{ "%.2f"|format(offer.original_price) }}</span>
+        <span class="price-old">R$&nbsp;{{ "%.2f"|format(offer.original_price)|replace(".", ",") }}</span>
         {% endif %}
-        <span class="font-semibold text-emerald-400">R$ {{ "%.2f"|format(offer.price) }}</span>
-        {% if offer.discount_percent %}
-        <span class="text-amber-400 ml-2">{{ "%.0f"|format(offer.discount_percent) }}% OFF</span>
-        {% endif %}
-        <span class="text-slate-500 ml-2">{{ offer.marketplace }}</span>
+        {% if offer.discount_percent %}<span class="chip chip-warn">{{ "%.0f"|format(offer.discount_percent) }}% OFF</span>{% endif %}
+        <span class="chip">{{ offer.marketplace }}</span>
+        <span class="chip">{{ offer.source }}</span>
+        {% if offer.created_at %}<time datetime="{{ offer.created_at }}">{{ offer.created_at[8:10] }}/{{ offer.created_at[5:7] }}&nbsp;{{ offer.created_at[11:16] }}</time>{% endif %}
       </div>
-      <div class="text-xs text-slate-500 space-y-1">
-        <p>slug: <code class="text-slate-400">{{ offer.slug }}</code></p>
-        <p>criado: {{ offer.created_at }}</p>
-        {% if site_base_url %}
-        <p>
-          preview:
-          <a
-            href="{{ site_base_url }}/oferta/{{ offer.slug }}"
-            target="_blank"
-            rel="noopener"
-            class="text-sky-400 hover:text-sky-300 underline"
-          >{{ site_base_url }}/oferta/{{ offer.slug }}</a>
-        </p>
-        {% endif %}
-        {% if offer.source_url %}
-        <p>
-          origem:
-          <a href="{{ offer.source_url }}" target="_blank" rel="noopener" class="text-sky-400 hover:text-sky-300 underline break-all">{{ offer.source_url }}</a>
-        </p>
-        {% endif %}
-        {% if offer.affiliate_url %}
-        <p>
-          afiliado:
-          <a href="{{ offer.affiliate_url }}" target="_blank" rel="noopener" class="text-sky-400 hover:text-sky-300 underline break-all">{{ offer.affiliate_url }}</a>
-        </p>
-        {% endif %}
-      </div>
+      <details class="details">
+        <summary>Detalhes e links</summary>
+        <dl>
+          <dt>Slug</dt><dd><code>{{ offer.slug }}</code></dd>
+          {% if site_base_url %}<dt>Página</dt><dd><a href="{{ site_base_url }}/oferta/{{ offer.slug }}" target="_blank" rel="noopener">{{ site_base_url }}/oferta/{{ offer.slug }}</a></dd>{% endif %}
+          {% if offer.source_url %}<dt>Origem</dt><dd><a href="{{ offer.source_url }}" target="_blank" rel="noopener">{{ offer.source_url }}</a></dd>{% endif %}
+          {% if offer.affiliate_url %}<dt>Afiliado</dt><dd><a href="{{ offer.affiliate_url }}" target="_blank" rel="noopener">{{ offer.affiliate_url }}</a></dd>{% endif %}
+        </dl>
+      </details>
     </div>
-    <div class="shrink-0 flex items-start gap-2">
+
+    <div class="row-actions">
       <button
         type="button"
-        class="px-4 py-2 text-sm font-medium rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition-colors cursor-pointer"
+        class="btn btn-primary"
         hx-post="/api/offers/{{ offer.id }}/publish"
         hx-swap="none"
-        hx-on::after-request="if(event.detail.successful) htmx.trigger('#review-list', 'refresh')"
-      >
-        Publicar na grade
-      </button>
+        hx-disabled-elt="this"
+        hx-on::after-request="if(event.detail.successful){this.closest('.group-row').classList.add('leaving');setTimeout(()=>htmx.trigger('#review-list','refresh'),190)}"
+      >Publicar na grade</button>
       <button
         type="button"
-        class="px-4 py-2 text-sm font-medium rounded-lg bg-rose-900 hover:bg-rose-700 text-rose-100 border border-rose-800 transition-colors cursor-pointer"
+        class="btn btn-danger"
         hx-post="/api/offers/{{ offer.id }}/delete"
         hx-confirm="Remover esta oferta do banco local? (não remove do site público se já publicada)"
         hx-swap="none"
-        hx-on::after-request="if(event.detail.successful) htmx.trigger('#review-list', 'refresh')"
-      >
-        Remover
-      </button>
+        hx-disabled-elt="this"
+        hx-on::after-request="if(event.detail.successful){this.closest('.group-row').classList.add('leaving');setTimeout(()=>htmx.trigger('#review-list','refresh'),190)}"
+      >Remover</button>
     </div>
   </article>
   {% endfor %}
 </div>
 {% else %}
-<p class="text-sm text-slate-500 py-8 text-center">Nenhuma oferta pendente de revisão.</p>
+<div class="group"><div class="empty"><strong>Nada para revisar</strong>Ofertas novas aparecem aqui quando alguém envia um link ao bot.</div></div>
 {% endif %}

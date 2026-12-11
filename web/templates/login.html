@@ -1,71 +1,28 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Offer Tracker — Login</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-</head>
-<body class="bg-slate-950 text-slate-100 min-h-screen flex items-center justify-center">
-  <div class="w-full max-w-sm">
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-6">
-      <h1 class="text-xl font-bold text-center mb-1">Offer Tracker</h1>
-      <p class="text-slate-400 text-sm text-center mb-6">Acesso ao painel</p>
-
-      {% if error %}
-      <div class="mb-4 rounded-lg bg-rose-950 border border-rose-800 px-3 py-2 text-sm text-rose-300">
-        {{ error }}
-      </div>
-      {% endif %}
-
-      {% if user %}
-      <form method="post" action="/login" class="space-y-4">
-        <input type="hidden" name="username" value="{{ user }}" />
-        <div>
-          <label for="password" class="block text-sm font-medium text-slate-300 mb-1">Senha</label>
-          <input
-            type="password"
-            id="password"
-            name="password"
-            required
-            autofocus
-            autocomplete="current-password"
-            class="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent"
-            placeholder="••••••••"
-          />
-        </div>
-        <button
-          type="submit"
-          class="w-full rounded-lg bg-sky-600 hover:bg-sky-500 px-3 py-2 text-sm font-medium text-white transition-colors cursor-pointer"
-        >
-          Entrar
-        </button>
-      </form>
-      {% else %}
-      <form method="post" action="/login" class="space-y-4">
-        <div>
-          <label for="username" class="block text-sm font-medium text-slate-300 mb-1">Usuário</label>
-          <input
-            type="text"
-            id="username"
-            name="username"
-            required
-            autofocus
-            autocomplete="username"
-            class="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent"
-            placeholder="seu_usuario"
-          />
-        </div>
-        <button
-          type="submit"
-          class="w-full rounded-lg bg-sky-600 hover:bg-sky-500 px-3 py-2 text-sm font-medium text-white transition-colors cursor-pointer"
-        >
-          Continuar
-        </button>
-      </form>
-      {% endif %}
-    </div>
-    <p class="text-xs text-slate-600 text-center mt-4">Offer Tracker &copy; 2025</p>
+{% extends "base_auth.html" %}
+{% block title %}Entrar — Offer Tracker{% endblock %}
+{% block content %}
+<div>
+  <h1>Offer Tracker</h1>
+  <p class="page-sub">Acesso ao painel</p>
+</div>
+{% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
+{% if user %}
+<form method="post" action="/login">
+  <input type="hidden" name="username" value="{{ user }}" />
+  <div class="field">
+    <label for="password">Senha de {{ user }}</label>
+    <input class="input" type="password" id="password" name="password" required autofocus autocomplete="current-password" placeholder="Digite a senha…" />
   </div>
-</body>
-</html>
+  <button type="submit" class="btn btn-primary btn-block">Entrar</button>
+</form>
+<p class="auth-foot"><a href="/login">Usar outro usuário</a></p>
+{% else %}
+<form method="post" action="/login">
+  <div class="field">
+    <label for="username">Usuário</label>
+    <input class="input" type="text" id="username" name="username" required autofocus autocomplete="username" spellcheck="false" placeholder="seu_usuario" />
+  </div>
+  <button type="submit" class="btn btn-primary btn-block">Continuar</button>
+</form>
+{% endif %}
+{% endblock %}

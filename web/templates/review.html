@@ -1,69 +1,20 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Offer Tracker — Revisão</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
-</head>
-<body class="bg-slate-950 text-slate-100 min-h-screen">
-  <div class="max-w-6xl mx-auto p-6 space-y-6">
-    <header class="flex items-center justify-between">
-      <div>
-        <h1 class="text-2xl font-bold">Revisão de ofertas</h1>
-        <p class="text-slate-400 text-sm">Publicar manualmente na LP pública do site</p>
-      </div>
-      <div class="flex items-center gap-3">
-        <a
-          href="/site-offers"
-          class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
-        >
-          Ofertas no site
-        </a>
-        <a
-          href="/"
-          class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
-        >
-          Dashboard
-        </a>
-        <a
-          href="/logout"
-          class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 transition-colors"
-        >
-          Sair
-        </a>
-      </div>
-    </header>
-
-    <section class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-      <div class="flex items-center justify-between mb-4">
-        <h2 class="font-semibold">Pendentes de publicação</h2>
-        <div class="flex items-center gap-3">
-          <span class="text-xs text-slate-500">{{ pending_count }} oferta(s)</span>
-          {% if pending_count > 0 %}
-          <button
-            type="button"
-            class="px-3 py-1.5 text-xs font-medium rounded-lg bg-rose-900 hover:bg-rose-700 text-rose-100 border border-rose-800 transition-colors cursor-pointer"
-            hx-post="/api/offers/delete-all-pending"
-            hx-confirm="Remover todas as {{ pending_count }} ofertas pendentes do banco local? Não remove do site público."
-            hx-swap="none"
-            hx-on::after-request="if(event.detail.successful) htmx.trigger('#review-list', 'refresh')"
-          >
-            Remover todas
-          </button>
-          {% endif %}
-        </div>
-      </div>
-      <div
-        id="review-list"
-        hx-get="/partials/review"
-        hx-trigger="load, refresh from:body"
-        hx-swap="innerHTML"
-      >
-        {% include "partials/review_list.html" %}
-      </div>
-    </section>
+{% extends "base.html" %}
+{% set active = "review" %}
+{% block title %}Revisão — Offer Tracker{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Revisão de ofertas</h1>
+    <p class="page-sub">Publique na grade pública só o que fizer sentido. A página da oferta já funciona para quem recebeu o link.</p>
   </div>
-</body>
-</html>
+</div>
+<div
+  id="review-list"
+  hx-get="/partials/review"
+  hx-trigger="refresh from:body"
+  hx-swap="innerHTML"
+  aria-live="polite"
+>
+  {% include "partials/review_list.html" %}
+</div>
+{% endblock %}

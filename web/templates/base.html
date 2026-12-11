@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#E8E8E8" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#333333" media="(prefers-color-scheme: dark)" />
+  <title>{% block title %}Offer Tracker{% endblock %}</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236583cb'/%3E%3Cpath d='M9 17l5 5 9-11' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/app.css?v={{ static_v('app.css') }}" />
+  <script src="/static/htmx.min.js?v={{ static_v('htmx.min.js') }}" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Pular para o conteúdo</a>
+  <header class="toolbar">
+    <div class="toolbar-inner">
+      <a class="brand" href="/" translate="no"><span class="brand-mark" aria-hidden="true">✓</span>Offer Tracker</a>
+      <nav class="nav" aria-label="Principal">
+        <a href="/" {% if active == "dashboard" %}aria-current="page"{% endif %}>Dashboard</a>
+        <a href="/review" {% if active == "review" %}aria-current="page"{% endif %}>Revisão{% if settings.pending_review_count %}<span class="badge">{{ settings.pending_review_count }}</span>{% endif %}</a>
+        <a href="/site-offers" {% if active == "site" %}aria-current="page"{% endif %}>Ofertas no site</a>
+      </nav>
+      <div class="toolbar-end"><a class="btn btn-ghost" href="/logout">Sair</a></div>
+    </div>
+  </header>
+  <main id="main" class="page">
+    {% block content %}{% endblock %}
+  </main>
+  <script>document.body.addEventListener('htmx:afterSwap', function () { document.documentElement.classList.add('live'); });</script>
+</body>
+</html>

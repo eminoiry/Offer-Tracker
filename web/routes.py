@@ -38,6 +38,8 @@ from web.auth import (
 
 router = APIRouter()
 templates = Jinja2Templates(directory="web/templates")
+# Versão do CSS/JS estático na URL: o navegador baixa de novo a cada mudança.
+templates.env.globals["static_v"] = lambda name: int(os.path.getmtime(f"web/static/{name}"))
 
 
 # ── Public routes (no auth) ──────────────────────────────────────────────────

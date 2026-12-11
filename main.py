@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from adapters import build_adapters
 from adapters.browser import close_browser
@@ -115,6 +116,7 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(title=settings.app_name, lifespan=lifespan)
+    app.mount("/static", StaticFiles(directory="web/static"), name="static")
     app.include_router(web_router)
     return app
 

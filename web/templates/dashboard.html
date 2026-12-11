@@ -1,170 +1,88 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Offer Tracker — Dashboard</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
-</head>
-<body class="bg-slate-950 text-slate-100 min-h-screen">
-  <div class="max-w-6xl mx-auto p-6 space-y-6">
-    <header class="flex items-center justify-between">
-      <div>
-        <h1 class="text-2xl font-bold">Offer Tracker</h1>
-        <p class="text-slate-400 text-sm">Shopee API + Mercado Livre Scraper</p>
-      </div>
-      <div class="flex items-center gap-3">
-        <a
-          href="/site-offers"
-          class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
-        >
-          Ofertas no site
-        </a>
-        <a
-          href="/review"
-          class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors inline-flex items-center gap-2"
-        >
-          Revisão
-          {% if settings.pending_review_count > 0 %}
-          <span class="px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold">
-            {{ settings.pending_review_count }}
-          </span>
-          {% endif %}
-        </a>
-        <span class="text-xs text-slate-500">HTMX + WebSocket</span>
-        <a
-          href="/logout"
-          class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 transition-colors"
-        >
-          Sair
-        </a>
-        <button
-          hx-post="/api/shutdown"
-          hx-confirm="Tem certeza que deseja desligar o sistema?"
-          hx-swap="none"
-          class="px-3 py-1.5 text-xs font-medium rounded-lg bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer"
-        >
-          Desligar
-        </button>
-      </div>
-    </header>
+{% extends "base.html" %}
+{% set active = "dashboard" %}
+{% block title %}Dashboard — Offer Tracker{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Dashboard</h1>
+    <p class="page-sub">Shopee API + Mercado Livre</p>
+  </div>
+  <button
+    type="button"
+    class="btn btn-danger"
+    hx-post="/api/shutdown"
+    hx-confirm="Tem certeza que deseja desligar o sistema?"
+    hx-swap="none"
+  >Desligar sistema</button>
+</div>
 
-    <section
-      id="status-cards"
-      hx-get="/partials/status"
-      hx-trigger="load, every 5s"
-      hx-swap="innerHTML"
-    >
-      {% include "partials/status.html" %}
-    </section>
+<section id="status-cards" aria-label="Status" hx-get="/partials/status" hx-trigger="every 5s" hx-swap="innerHTML">
+  {% include "partials/status.html" %}
+</section>
 
-    <section class="grid md:grid-cols-2 gap-4">
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-        <h2 class="font-semibold mb-3">Configuração</h2>
-        <ul class="space-y-2 text-sm">
-          <li class="flex justify-between">
-            <span>Telegram Bot</span>
-            <span class="{{ 'text-emerald-400' if settings.telegram_configured else 'text-rose-400' }}">
-              {{ 'OK' if settings.telegram_configured else 'Pendente' }}
-            </span>
-          </li>
-          <li class="flex justify-between">
-            <span>Shopee Open API</span>
-            <span class="{{ 'text-emerald-400' if settings.shopee_configured else 'text-amber-400' }}">
-              {{ 'OK' if settings.shopee_configured else 'Pendente' }}
-            </span>
-          </li>
-          <li class="flex justify-between">
-            <span>Mercado Livre Scraper</span>
-            <span class="{{ 'text-emerald-400' if settings.mercadolivre_scraper_ready else 'text-rose-400' }}">
-              {{ 'Ativo' if settings.mercadolivre_scraper_ready else 'Inativo' }}
-            </span>
-          </li>
-          <li class="flex justify-between">
-            <span>ML Affiliate Tag</span>
-            <span class="{{ 'text-emerald-400' if settings.mercadolivre_affiliate_configured else 'text-amber-400' }}">
-              {{ 'OK' if settings.mercadolivre_affiliate_configured else 'Opcional' }}
-            </span>
-          </li>
-          <li class="flex justify-between">
-            <span>ML Sessao Autenticada</span>
-            <span class="{{ 'text-emerald-400' if settings.mercadolivre_session_active else 'text-rose-400' }}">
-              {{ 'Ativa' if settings.mercadolivre_session_active else 'Inativa' }}
-            </span>
-          </li>
-          {% if not settings.mercadolivre_session_active %}
-          <li class="mt-2 rounded-lg bg-amber-950 border border-amber-800 px-3 py-2 text-xs text-amber-300">
-            Sessao ML nao encontrada. Links de afiliado cairao no fallback.
-            Rode <code>python scripts/ml_login.py</code> e
-            <code>python scripts/push_ml_session.py</code> (homelab).
-          </li>
-          {% endif %}
-          <li class="flex justify-between border-t border-slate-800 pt-2">
-            <span>Canal de deals</span>
-            <span class="text-slate-300">{{ settings.deals_channel }}</span>
-          </li>
-          <li class="flex justify-between">
-            <span>Proxies configurados</span>
-            <span class="{{ 'text-emerald-400' if settings.proxy_count > 0 else 'text-slate-500' }}">
-              {{ settings.proxy_count if settings.proxy_count > 0 else 'Nenhum' }}
-            </span>
-          </li>
-        </ul>
-        <p class="text-xs text-slate-500 mt-3">Configure via variáveis de ambiente (.env)</p>
-      </div>
-
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-        <h2 class="font-semibold mb-3">Adapters ativos</h2>
-        <ul class="text-sm space-y-2 text-slate-300">
-          <li class="flex items-center gap-2">
-            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-            <span><strong>Shopee</strong> — Open API (affiliate links nativos)</span>
-          </li>
-          <li class="flex items-center gap-2">
-            <span class="w-2 h-2 rounded-full bg-sky-400"></span>
-            <span><strong>Mercado Livre</strong> — Playwright scraper + tracking params</span>
-          </li>
-        </ul>
-      </div>
-    </section>
-
-    <section class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-      <div class="flex items-center justify-between mb-3">
-        <h2 class="font-semibold">Log stream</h2>
-        <span id="ws-indicator" class="text-xs text-slate-500">conectando...</span>
-      </div>
-      <div id="log-stream" class="font-mono text-xs h-72 overflow-y-auto space-y-1 bg-slate-950 rounded-lg p-3 border border-slate-800">
-        {% include "partials/logs.html" %}
-      </div>
-    </section>
+<section class="cols">
+  <div class="panel">
+    <div class="panel-head"><h2>Configuração</h2></div>
+    <div class="panel-body">
+      <ul class="kv">
+        <li><span>Telegram Bot</span><span class="{{ 'ok' if settings.telegram_configured else 'bad' }}">{{ 'OK' if settings.telegram_configured else 'Pendente' }}</span></li>
+        <li><span>Shopee Open API</span><span class="{{ 'ok' if settings.shopee_configured else 'warn' }}">{{ 'OK' if settings.shopee_configured else 'Pendente' }}</span></li>
+        <li><span>Mercado Livre (scraper)</span><span class="{{ 'ok' if settings.mercadolivre_scraper_ready else 'bad' }}">{{ 'Ativo' if settings.mercadolivre_scraper_ready else 'Inativo' }}</span></li>
+        <li><span>Tag de afiliado do ML</span><span class="{{ 'ok' if settings.mercadolivre_affiliate_configured else 'warn' }}">{{ 'OK' if settings.mercadolivre_affiliate_configured else 'Opcional' }}</span></li>
+        <li><span>Sessão do ML</span><span class="{{ 'ok' if settings.mercadolivre_session_active else 'bad' }}">{{ 'Ativa' if settings.mercadolivre_session_active else 'Inativa' }}</span></li>
+        <li><span>Canal de ofertas</span><span>{{ settings.deals_channel }}</span></li>
+        <li><span>Proxies</span><span class="{{ 'ok' if settings.proxy_count > 0 else 'muted' }}">{{ settings.proxy_count if settings.proxy_count > 0 else 'Nenhum' }}</span></li>
+      </ul>
+      {% if not settings.mercadolivre_session_active %}
+      <p class="notice">Sessão do ML não encontrada: os links de afiliado vão cair no modo reserva. Rode <code>python scripts/ml_login.py</code> e depois <code>python scripts/push_ml_session.py</code>.</p>
+      {% endif %}
+      <p class="foot-note">Configuração feita pelo arquivo .env.</p>
+    </div>
   </div>
 
-  <script>
-    const stream = document.getElementById("log-stream");
-    const indicator = document.getElementById("ws-indicator");
-    const proto = location.protocol === "https:" ? "wss" : "ws";
+  <div class="panel">
+    <div class="panel-head"><h2>Lojas ativas</h2></div>
+    <div class="panel-body">
+      <ul class="kv">
+        <li><span><span class="dot ok" aria-hidden="true"></span>Shopee</span><span class="muted">API oficial, links de afiliado nativos</span></li>
+        <li><span><span class="dot info" aria-hidden="true"></span>Mercado Livre</span><span class="muted">Navegador automático + parâmetros de rastreio</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
 
-    function appendLog(data) {
-      const line = document.createElement("div");
-      const colors = { info: "text-slate-300", warning: "text-amber-400", error: "text-rose-400", success: "text-emerald-400" };
-      line.className = colors[data.level] || "text-slate-300";
-      line.textContent = data.formatted;
-      stream.prepend(line);
-      while (stream.children.length > 100) stream.removeChild(stream.lastChild);
-    }
+<section class="panel">
+  <div class="panel-head">
+    <h2>Registro em tempo real</h2>
+    <span id="ws-indicator" class="live-pill" role="status">Conectando…</span>
+  </div>
+  <div id="log-stream" class="log" tabindex="0" aria-label="Registro de eventos">
+    {% include "partials/logs.html" %}
+  </div>
+</section>
 
-    function connectWs() {
-      const ws = new WebSocket(`${proto}://${location.host}/ws/logs`);
-      ws.onopen = () => { indicator.textContent = "live"; indicator.className = "text-xs text-emerald-400"; };
-      ws.onmessage = (e) => appendLog(JSON.parse(e.data));
-      ws.onclose = () => {
-        indicator.textContent = "reconectando...";
-        indicator.className = "text-xs text-amber-400";
-        setTimeout(connectWs, 3000);
-      };
-    }
-    connectWs();
-  </script>
-</body>
-</html>
+<script>
+  const stream = document.getElementById("log-stream");
+  const indicator = document.getElementById("ws-indicator");
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const levelClass = { warning: "l-warning", error: "l-error", success: "l-success" };
+
+  function appendLog(data) {
+    const line = document.createElement("div");
+    line.className = "l-new " + (levelClass[data.level] || "");
+    line.textContent = data.formatted;
+    stream.prepend(line);
+    while (stream.children.length > 100) stream.removeChild(stream.lastChild);
+  }
+
+  function setState(text, cls) { indicator.textContent = text; indicator.className = "live-pill " + cls; }
+
+  function connectWs() {
+    const ws = new WebSocket(`${proto}://${location.host}/ws/logs`);
+    ws.onopen = () => setState("Ao vivo", "on");
+    ws.onmessage = (e) => appendLog(JSON.parse(e.data));
+    ws.onclose = () => { setState("Reconectando…", "retry"); setTimeout(connectWs, 3000); };
+  }
+  connectWs();
+</script>
+{% endblock %}

@@ -1,86 +1,43 @@
 {% if not loading %}
-<span id="site-offers-count" hx-swap-oob="true" class="text-xs text-slate-500">{{ offer_count }} oferta(s)</span>
+<span id="site-offers-count" hx-swap-oob="true" class="muted" aria-live="polite">{{ offer_count }} oferta(s)</span>
 {% endif %}
 {% if loading %}
-<p class="text-sm text-slate-400 py-8 text-center">Carregando ofertas do KV…</p>
+<div class="group"><div class="empty">Carregando ofertas do KV…</div></div>
 {% elif kv_error %}
-<p class="text-sm text-amber-400 py-4">{{ kv_error }}</p>
+<div class="notice">{{ kv_error }}</div>
 {% elif offers %}
 <form
   id="site-offers-form"
-  class="space-y-4"
+  class="group"
   hx-post="/api/site-offers/remove"
   hx-swap="none"
   hx-confirm="Aplicar remoção nas ofertas selecionadas?"
   hx-on::after-request="if(event.detail.successful) htmx.trigger('#site-offers-list', 'refresh')"
 >
-  <div class="flex flex-wrap items-center gap-4 pb-3 border-b border-slate-800">
-    <label class="flex items-center gap-2 text-sm text-slate-300 cursor-pointer">
-      <input type="checkbox" id="select-all-site-offers" class="rounded border-slate-600" />
-      Selecionar todas
-    </label>
-    <label class="flex items-center gap-2 text-sm text-slate-300 cursor-pointer">
-      <input type="checkbox" name="remove_from_homepage" value="true" class="rounded border-slate-600" />
-      Remover da grade (home)
-    </label>
-    <label class="flex items-center gap-2 text-sm text-slate-300 cursor-pointer">
-      <input type="checkbox" name="remove_lp" value="true" class="rounded border-slate-600" />
-      Apagar LP
-    </label>
-    <button
-      type="submit"
-      class="px-4 py-2 text-sm font-medium rounded-lg bg-rose-900 hover:bg-rose-700 text-rose-100 border border-rose-800 transition-colors cursor-pointer"
-    >
-      Aplicar remoção
-    </button>
+  <div class="toolbar-form">
+    <label class="check"><input type="checkbox" id="select-all-site-offers" />Selecionar todas</label>
+    <label class="check"><input type="checkbox" name="remove_from_homepage" value="true" />Tirar da grade (home)</label>
+    <label class="check"><input type="checkbox" name="remove_lp" value="true" />Apagar página da oferta</label>
+    <button type="submit" class="btn btn-danger" hx-disabled-elt="this">Aplicar remoção</button>
   </div>
 
-  <div class="space-y-3">
-    {% for offer in offers %}
-    <article class="flex gap-3 items-start p-3 rounded-lg bg-slate-950 border border-slate-800">
-      <input
-        type="checkbox"
-        name="slugs"
-        value="{{ offer.slug }}"
-        class="site-offer-checkbox mt-1 rounded border-slate-600 shrink-0"
-      />
-      <div class="flex-1 min-w-0 space-y-1">
-        <div class="flex flex-wrap items-center gap-2">
-          <h3 class="font-medium text-slate-100 leading-snug">{{ offer.title }}</h3>
-          {% if offer.on_homepage %}
-          <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-900/50 text-emerald-300 border border-emerald-800">na grade</span>
-          {% endif %}
-          {% if offer.has_lp %}
-          <span class="text-[10px] px-2 py-0.5 rounded bg-sky-900/50 text-sky-300 border border-sky-800">LP</span>
-          {% endif %}
-          {% if not offer.on_homepage and offer.has_lp %}
-          <span class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">só LP</span>
-          {% endif %}
-        </div>
-        <div class="text-sm text-slate-400">
-          {% if offer.price is not none %}
-          <span>R$ {{ "%.2f"|format(offer.price) }}</span>
-          {% endif %}
-          {% if offer.marketplace %}
-          <span class="ml-2">{{ offer.marketplace }}</span>
-          {% endif %}
-        </div>
-        <p class="text-xs text-slate-500">
-          slug: <code class="text-slate-400">{{ offer.slug }}</code>
-          {% if site_base_url and offer.has_lp %}
-          ·
-          <a
-            href="{{ site_base_url }}/oferta/{{ offer.slug }}"
-            target="_blank"
-            rel="noopener"
-            class="text-sky-400 hover:text-sky-300 underline"
-          >abrir LP</a>
-          {% endif %}
-        </p>
-      </div>
-    </article>
-    {% endfor %}
-  </div>
+  {% for offer in offers %}
+  <label class="group-row is-check" style="cursor:pointer">
+    <span class="check-box"><input type="checkbox" name="slugs" value="{{ offer.slug }}" class="site-offer-checkbox" style="accent-color:var(--accent);width:16px;height:16px;margin:0" aria-label="Selecionar {{ offer.title }}" /></span>
+    <span style="min-width:0">
+      <span class="row-title" style="display:block">{{ offer.title }}</span>
+      <span class="row-meta">
+        {% if offer.price is not none %}<span class="price">R$&nbsp;{{ "%.2f"|format(offer.price)|replace(".", ",") }}</span>{% endif %}
+        {% if offer.marketplace %}<span class="chip">{{ offer.marketplace }}</span>{% endif %}
+        {% if offer.on_homepage %}<span class="chip chip-ok">na grade</span>{% endif %}
+        {% if offer.has_lp %}<span class="chip chip-info">página</span>{% endif %}
+        {% if not offer.on_homepage and offer.has_lp %}<span class="chip">só página</span>{% endif %}
+        <code>{{ offer.slug }}</code>
+        {% if site_base_url and offer.has_lp %}<a href="{{ site_base_url }}/oferta/{{ offer.slug }}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Abrir página</a>{% endif %}
+      </span>
+    </span>
+  </label>
+  {% endfor %}
 </form>
 
 <script>
@@ -88,12 +45,10 @@
     const selectAll = document.getElementById("select-all-site-offers");
     if (!selectAll) return;
     selectAll.addEventListener("change", function () {
-      document.querySelectorAll(".site-offer-checkbox").forEach((cb) => {
-        cb.checked = selectAll.checked;
-      });
+      document.querySelectorAll(".site-offer-checkbox").forEach((cb) => { cb.checked = selectAll.checked; });
     });
   })();
 </script>
 {% else %}
-<p class="text-sm text-slate-500 py-8 text-center">Nenhuma oferta no KV do site.</p>
+<div class="group"><div class="empty"><strong>Nada no site ainda</strong>Ofertas publicadas na revisão aparecem aqui.</div></div>
 {% endif %}
