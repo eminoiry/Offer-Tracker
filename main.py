@@ -69,7 +69,7 @@ async def lifespan(app: FastAPI):
         if application.updater:
             await application.updater.start_polling(drop_pending_updates=True)
         app.state.telegram_bot = bot
-        notifications.init(application, settings.telegram_admin_usernames)
+        notifications.init(application, settings.telegram_admin_chat_ids)
         event_bus.state.telegram_connected = True
         event_bus.log("Telegram bot started", level=LogLevel.SUCCESS, source="telegram")
 

@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     telegram_bot_token: SecretStr = Field(default=SecretStr(""))
     telegram_deals_channel_id: str = ""
     telegram_admin_usernames: list[str] = Field(default_factory=list)
+    # IDs numéricos dos admins: o Telegram só deixa o bot escrever por id, não por @usuario.
+    telegram_admin_chat_ids: list[int] = Field(default_factory=list)
 
     # Shopee Open API
     shopee_app_id: str = ""

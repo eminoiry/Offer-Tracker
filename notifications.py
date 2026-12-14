@@ -12,37 +12,50 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _application: Application | None = None
-_admin_usernames: list[str] = []
+_admin_chat_ids: list[int] = []
+_warned_no_ids = False
 
 
-def init(application: Application, admin_usernames: list[str]) -> None:
-    global _application, _admin_usernames
+def init(application: Application, admin_chat_ids: list[int]) -> None:
+    global _application, _admin_chat_ids, _warned_no_ids
     _application = application
-    _admin_usernames = list(admin_usernames)
+    _admin_chat_ids = list(admin_chat_ids)
+    _warned_no_ids = False
+    if not _admin_chat_ids:
+        _warn_no_ids()
+
+
+def _warn_no_ids() -> None:
+    global _warned_no_ids
+    if not _warned_no_ids:
+        _warned_no_ids = True
+        logger.warning("TELEGRAM_ADMIN_CHAT_IDS vazio: avisos aos admins desligados")
 
 
 async def notify_admins(message: str) -> bool:
-    """Send a message to all configured admin users via Telegram.
+    """Send a message to all configured admin chats via Telegram.
 
     Returns True if at least one message was sent successfully.
     """
-    if not _application or not _admin_usernames:
+    if not _application:
+        return False
+    if not _admin_chat_ids:
+        _warn_no_ids()
         return False
 
     sent = False
-    for username in _admin_usernames:
+    for chat_id in _admin_chat_ids:
         try:
-            chat = await _application.bot.get_chat(f"@{username}")
-            await _application.bot.send_message(chat_id=chat.id, text=message)
+            await _application.bot.send_message(chat_id=chat_id, text=message)
             sent = True
         except Exception as exc:
-            logger.warning("Failed to notify admin @%s: %s", username, exc)
+            logger.warning("Failed to notify admin chat %s: %s", chat_id, exc)
     return sent
 
 
 def send_admin_notification(message: str) -> None:
     """Fire-and-forget wrapper that schedules the async notification."""
-    if not _application or not _admin_usernames:
+    if not _application or not _admin_chat_ids:
         return
     try:
         loop = asyncio.get_running_loop()

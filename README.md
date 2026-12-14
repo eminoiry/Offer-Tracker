@@ -290,6 +290,7 @@ SECRET_KEY_PATH=data/.secret_key
 | `TELEGRAM_BOT_TOKEN` | `telegram_bot_token` (SecretStr) | bot Telegram (`main.py`, `bot/`) | **Sim** (mascarado) |
 | `TELEGRAM_DEALS_CHANNEL_ID` | `telegram_deals_channel_id` | canal de postagem (`bot/`) | Sim* (exibido local) |
 | `TELEGRAM_ADMIN_USERNAMES` | `telegram_admin_usernames` | ACL Telegram (`bot/`, `main.py`) | **Sim** |
+| `TELEGRAM_ADMIN_CHAT_IDS` | `telegram_admin_chat_ids` | destino dos avisos aos admins (`notifications.py`) | **Sim** |
 | `SHOPEE_APP_ID` | `shopee_app_id` | assinatura API Shopee | **Sim** |
 | `SHOPEE_APP_SECRET` | `shopee_app_secret` (SecretStr) | assinatura API Shopee | **Sim** (mascarado) |
 | `MERCADOLIVRE_SESSION_PATH` | `mercadolivre_session_path` | sessao Playwright ML | Nao (path) |
