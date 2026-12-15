@@ -14,7 +14,19 @@ export function isAuthorized(request, env) {
   }
 
   const provided = header.slice("Bearer ".length).trim();
-  return provided.length > 0 && provided === expected;
+  return provided.length > 0 && timingSafeEqual(provided, expected);
+}
+
+/** Comparação em tempo constante (não vaza, pelo tempo de resposta, quantos caracteres batem). */
+export function timingSafeEqual(a, b) {
+  const enc = new TextEncoder();
+  const x = enc.encode(a);
+  const y = enc.encode(b);
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  }
+  return diff === 0;
 }
 
 export function jsonResponse(body, status) {

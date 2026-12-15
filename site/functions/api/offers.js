@@ -117,8 +117,8 @@ function validateOfferPayload(body) {
   if (typeof body.image_url !== "string") {
     return "Invalid field: image_url must be a string";
   }
-  if (!isNonEmptyString(body.affiliate_url)) {
-    return "Invalid field: affiliate_url must be a non-empty string";
+  if (!isNonEmptyString(body.affiliate_url) || !/^https?:\/\//i.test(body.affiliate_url.trim())) {
+    return "Invalid field: affiliate_url must be an http(s) URL";
   }
   if (!isNonEmptyString(body.source)) {
     return "Invalid field: source must be a non-empty string";
