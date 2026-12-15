@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
 from contextlib import asynccontextmanager
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -58,7 +56,6 @@ async def lifespan(app: FastAPI):
         source="scheduler",
     )
 
-    bot_task: asyncio.Task | None = None
     token = settings.telegram_bot_token.get_secret_value()
 
     if token:
@@ -72,12 +69,6 @@ async def lifespan(app: FastAPI):
         notifications.init(application, settings.telegram_admin_chat_ids)
         event_bus.state.telegram_connected = True
         event_bus.log("Telegram bot started", level=LogLevel.SUCCESS, source="telegram")
-
-        async def _run_bot() -> None:
-            while True:
-                await asyncio.sleep(3600)
-
-        bot_task = asyncio.create_task(_run_bot())
     else:
         event_bus.log(
             "TELEGRAM_BOT_TOKEN not set — bot disabled",
@@ -92,11 +83,6 @@ async def lifespan(app: FastAPI):
         app.state.scheduler.shutdown(wait=False)
 
     event_bus.state.telegram_connected = False
-    if bot_task:
-        bot_task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await bot_task
-
     if hasattr(app.state, "telegram_bot") and app.state.telegram_bot.application:
         tg_app = app.state.telegram_bot.application
         if tg_app.updater:

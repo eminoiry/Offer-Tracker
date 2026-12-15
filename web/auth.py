@@ -174,10 +174,6 @@ def is_default_password(username: str, settings: Settings | None = None) -> bool
     return flags.get(username, False)
 
 
-def set_password_changed(username: str, settings: Settings | None = None) -> None:
-    mark_password_as_changed(username, settings)
-
-
 def change_password(
     username: str, new_password: str, settings: Settings | None = None
 ) -> None:
@@ -191,4 +187,4 @@ def change_password(
     _save_users(
         {u: h.decode() for u, h in users.items()}, settings
     )
-    set_password_changed(username, settings)
+    mark_password_as_changed(username, settings)

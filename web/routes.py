@@ -30,7 +30,6 @@ from web.auth import (
     create_user,
     is_default_password,
     login_blocked,
-    mark_password_as_changed,
     register_login_failure,
     set_default_password_flag,
     sign_session,
