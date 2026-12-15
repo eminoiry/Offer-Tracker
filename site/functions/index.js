@@ -41,7 +41,7 @@ export async function onRequestGet(context) {
 
   const body = `
 ${siteHeaderHtml()}
-<main class="main">
+<main class="main" id="main">
   <div class="grid">
     ${cardsHTML}
   </div>
@@ -65,7 +65,7 @@ function cardHTML(offer) {
   const mkt = marketplaceLabel(offer.marketplace);
   const img = offer.image_url
     ? `<img src="${escapeHTML(offer.image_url)}" alt="${title}" loading="lazy">`
-    : `<div style="padding:2rem;color:var(--muted);font-size:.85rem">Sem imagem</div>`;
+    : `<div class="no-img">Sem imagem</div>`;
 
   return `
   <article class="card">

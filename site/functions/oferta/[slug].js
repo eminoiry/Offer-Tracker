@@ -51,7 +51,7 @@ export async function onRequestGet(context) {
 
   const body = `
 ${siteHeaderHtml({ href: "/", label: "Ver todas as ofertas" })}
-<main class="main">
+<main class="main" id="main">
   <article>
     <div class="offer-hero">
       <div class="img-wrap">${img}</div>
@@ -86,7 +86,7 @@ ${siteFooterHtml()}`;
 function notFound() {
   const body = `
 ${siteHeaderHtml({ href: "/", label: "Voltar" })}
-<main class="main">
+<main class="main" id="main">
   <div class="not-found">
     <h2>Oferta nao encontrada ou expirada</h2>
     <p style="color:var(--muted);margin-bottom:1.5rem">
