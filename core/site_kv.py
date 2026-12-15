@@ -17,6 +17,10 @@ logger = logging.getLogger(__name__)
 SYNC_TIMEOUT_SECONDS = 10.0
 KV_LIST_RETRY_BACKOFF_SECONDS = 2.0
 
+# Um POST por vez ao site (publicar e remover): o site faz "ler lista, mexer, gravar"
+# no KV sem transação, então dois POSTs juntos podem apagar a oferta um do outro.
+site_write_lock = asyncio.Lock()
+
 SiteKvError = Literal["config", "timeout", "network", "http", "unauthorized", "invalid"]
 
 
@@ -166,7 +170,7 @@ async def remove_site_offers(
     }
 
     try:
-        async with httpx.AsyncClient(timeout=SYNC_TIMEOUT_SECONDS) as client:
+        async with site_write_lock, httpx.AsyncClient(timeout=SYNC_TIMEOUT_SECONDS) as client:
             response = await client.post(
                 remove_url,
                 json=payload,

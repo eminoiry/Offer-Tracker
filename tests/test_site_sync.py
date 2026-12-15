@@ -401,3 +401,46 @@ async def test_publish_offer_to_site_idempotent_skips_http(tmp_path):
 
     assert ok is True
     mock_client_cls.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_sync_rejected_logs_status_and_returns_false():
+    response = MagicMock(status_code=401, text="Unauthorized")
+    mock_client = _mock_http_client(response)
+
+    with (
+        patch("core.site_sync.get_settings", return_value=_sync_settings()),
+        patch("httpx.AsyncClient", return_value=mock_client),
+        patch("core.site_sync.event_bus") as bus,
+    ):
+        assert await sync_offer_to_site(_sample_offer_dict()) is False
+
+    assert "HTTP 401" in bus.log.call_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_sync_posts_one_at_a_time():
+    import asyncio
+
+    running = 0
+    peak = 0
+
+    async def slow_post(*args, **kwargs):
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        await asyncio.sleep(0.02)
+        running -= 1
+        return MagicMock(status_code=200)
+
+    mock_client = _mock_http_client(post_side_effect=slow_post)
+    with (
+        patch("core.site_sync.get_settings", return_value=_sync_settings()),
+        patch("httpx.AsyncClient", return_value=mock_client),
+    ):
+        await asyncio.gather(
+            sync_offer_to_site(_sample_offer_dict()),
+            sync_offer_to_site(_sample_offer_dict()),
+        )
+
+    assert peak == 1

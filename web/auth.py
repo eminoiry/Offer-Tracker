@@ -3,23 +3,53 @@
 from __future__ import annotations
 
 import secrets
+import time
 from pathlib import Path
 
 import bcrypt
-from itsdangerous import BadSignature, Signer
+from itsdangerous import BadSignature, TimestampSigner
 
 from config import Settings, get_settings
 
 SESSION_COOKIE = "ot_session"
+SESSION_MAX_AGE_SECONDS = 12 * 3600  # cookie roubado não vale para sempre
+
+# Limite de tentativas de senha: em memória (zera ao reiniciar). A chave é IP + usuário,
+# para um estranho não conseguir trancar a conta do admin de outro IP.
+LOGIN_MAX_FAILS = 5
+LOGIN_WINDOW_SECONDS = 600
+_login_fails: dict[str, list[float]] = {}
 
 
-def _get_signer(settings: Settings | None = None) -> Signer:
+def _recent_fails(key: str) -> list[float]:
+    cutoff = time.monotonic() - LOGIN_WINDOW_SECONDS
+    fresh = [t for t in _login_fails.get(key, []) if t > cutoff]
+    if fresh:
+        _login_fails[key] = fresh
+    else:
+        _login_fails.pop(key, None)
+    return fresh
+
+
+def login_blocked(key: str) -> bool:
+    return len(_recent_fails(key)) >= LOGIN_MAX_FAILS
+
+
+def register_login_failure(key: str) -> None:
+    _login_fails[key] = [*_recent_fails(key), time.monotonic()]
+
+
+def clear_login_failures(key: str) -> None:
+    _login_fails.pop(key, None)
+
+
+def _get_signer(settings: Settings | None = None) -> TimestampSigner:
     settings = settings or get_settings()
     key_path = settings.secret_key_path
     if not key_path.exists():
         key_path.parent.mkdir(parents=True, exist_ok=True)
         key_path.write_text(secrets.token_hex(32))
-    return Signer(key_path.read_text().strip())
+    return TimestampSigner(key_path.read_text().strip())
 
 
 def rotate_secret_key(settings: Settings | None = None) -> None:
@@ -87,7 +117,7 @@ def sign_session(username: str, settings: Settings | None = None) -> str:
 def verify_session(token: str, settings: Settings | None = None) -> str | None:
     signer = _get_signer(settings)
     try:
-        return signer.unsign(token).decode()
+        return signer.unsign(token, max_age=SESSION_MAX_AGE_SECONDS).decode()
     except BadSignature:
         return None
 

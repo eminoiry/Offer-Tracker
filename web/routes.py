@@ -26,9 +26,12 @@ from notifications import send_admin_notification
 from web.auth import (
     SESSION_COOKIE,
     change_password,
+    clear_login_failures,
     create_user,
     is_default_password,
+    login_blocked,
     mark_password_as_changed,
+    register_login_failure,
     set_default_password_flag,
     sign_session,
     user_exists,
@@ -108,6 +111,11 @@ def _require_admin(request: Request, session: str | None = None) -> JSONResponse
     return None
 
 
+def _partial_unauthorized() -> Response:
+    """Sessão ausente/expirada numa parcial HTMX: 401 + HX-Redirect (não encaixar o login na caixa)."""
+    return Response(status_code=401, headers={"HX-Redirect": "/login"})
+
+
 # ── Auth routes ──────────────────────────────────────────────────────────────
 
 
@@ -184,12 +192,26 @@ async def login_submit(
         return resp
 
     # Step 2: username + password — verify credentials
+    fail_key = f"{request.client.host if request.client else '?'}|{username}"
+    if login_blocked(fail_key):
+        event_bus.log(
+            f"Login bloqueado por excesso de tentativas: user={username}",
+            level=LogLevel.WARNING,
+            source="system",
+        )
+        return RedirectResponse(
+            url=f"/login?user={username}&error=Muitas+tentativas.+Tente+de+novo+em+10+minutos",
+            status_code=303,
+        )
+
     if verify_user(username, password, settings):
+        clear_login_failures(fail_key)
         token = sign_session(username, settings)
         resp = RedirectResponse(url="/", status_code=303)
         resp.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax")
         return resp
 
+    register_login_failure(fail_key)
     return RedirectResponse(
         url="/login?error=Usu%C3%A1rio+ou+senha+inv%C3%A1lidos",
         status_code=303,
@@ -324,9 +346,7 @@ async def partial_review(
     session: Annotated[str | None, Cookie()] = None,
 ):
     if not _get_current_user(request, session):
-        return templates.TemplateResponse(
-            request=request, name="login.html", context={"error": None}
-        )
+        return _partial_unauthorized()
     if _must_change_password(request, session):
         return RedirectResponse(url="/change-password", status_code=303)
     admin_check = _require_admin(request, session)
@@ -485,9 +505,7 @@ async def partial_site_offers(
     session: Annotated[str | None, Cookie()] = None,
 ):
     if not _get_current_user(request, session):
-        return templates.TemplateResponse(
-            request=request, name="login.html", context={"error": None}
-        )
+        return _partial_unauthorized()
     if _must_change_password(request, session):
         return RedirectResponse(url="/change-password", status_code=303)
     admin_check = _require_admin(request, session)
@@ -597,9 +615,7 @@ async def partial_logs(
     limit: int = 30,
 ) -> HTMLResponse:
     if not _get_current_user(request, session):
-        return templates.TemplateResponse(
-            request=request, name="login.html", context={"error": None}
-        )
+        return _partial_unauthorized()
     if _must_change_password(request, session):
         return RedirectResponse(url="/change-password", status_code=303)
     return templates.TemplateResponse(
@@ -615,9 +631,7 @@ async def partial_status(
     session: Annotated[str | None, Cookie()] = None,
 ) -> HTMLResponse:
     if not _get_current_user(request, session):
-        return templates.TemplateResponse(
-            request=request, name="login.html", context={"error": None}
-        )
+        return _partial_unauthorized()
     if _must_change_password(request, session):
         return RedirectResponse(url="/change-password", status_code=303)
     return templates.TemplateResponse(

@@ -8,6 +8,7 @@ import httpx
 
 from config import get_settings
 from core.monitor import LogLevel, event_bus
+from core.site_kv import site_write_lock
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +57,7 @@ async def sync_offer_to_site(offer: dict, *, list_on_homepage: bool = False) -> 
     payload["list_on_homepage"] = list_on_homepage
 
     try:
-        async with httpx.AsyncClient(timeout=SYNC_TIMEOUT_SECONDS) as client:
+        async with site_write_lock, httpx.AsyncClient(timeout=SYNC_TIMEOUT_SECONDS) as client:
             response = await client.post(
                 url,
                 json=payload,
@@ -94,6 +95,18 @@ async def sync_offer_to_site(offer: dict, *, list_on_homepage: bool = False) -> 
         )
         return True
 
+    # Sem isto a falha aparecia só como "failed to sync" (token errado? campo recusado?).
+    logger.warning(
+        "Site sync rejected slug=%s: HTTP %s %s",
+        payload["slug"],
+        response.status_code,
+        response.text[:200],
+    )
+    event_bus.log(
+        f"Site sync rejected for slug={payload['slug']}: HTTP {response.status_code}",
+        level=LogLevel.WARNING,
+        source="site_sync",
+    )
     return False
 
 
