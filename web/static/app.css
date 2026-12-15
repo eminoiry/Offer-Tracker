@@ -113,8 +113,7 @@ body::after {
 .brand { display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-weight: 650; letter-spacing: -0.01em; }
 .brand:hover { text-decoration: none; }
 .brand-mark {
-  width: 22px; height: 22px; border-radius: 6px; background: var(--accent); color: var(--accent-ink);
-  display: grid; place-items: center; font-size: 13px; font-weight: 700;
+  width: 28px; height: 28px; border-radius: 50%; background: #fff; object-fit: cover; flex: none;
 }
 .nav { display: flex; gap: 2px; padding: 2px; background: var(--surface-2); border-radius: 10px; margin-left: 4px; }
 .nav a {
@@ -244,7 +243,7 @@ body::after {
 /* ── Login / trocar senha ────────────────────────────────────────────── */
 .auth { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
 .auth-card { width: 100%; max-width: 360px; background: var(--surface); border: 1px solid var(--hair); border-radius: 16px; box-shadow: var(--shadow); padding: 28px 24px; display: grid; gap: 16px; animation: rise 300ms cubic-bezier(.2, .8, .2, 1) both; }
-.auth-card .brand-mark { width: 40px; height: 40px; border-radius: 11px; font-size: 20px; margin: 0 auto; }
+.auth-card .brand-mark { width: 56px; height: 56px; display: block; margin: 0 auto; }
 .auth-card h1 { text-align: center; }
 .auth-card .page-sub { text-align: center; margin-top: 2px; }
 .auth-card form { display: grid; gap: 14px; }
