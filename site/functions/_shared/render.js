@@ -47,15 +47,16 @@ export function formatDiscountBadge(value) {
 /**
  * Price block with optional strikethrough + discount badge (grid card or LP).
  * @param {object} offer — needs price; optional original_price, discount_percent
- * @param {{ variant?: 'card' | 'hero' }} [opts]
+ * @param {{ variant?: 'card' | 'hero', showBadge?: boolean }} [opts] — showBadge=false omits the discount pill (the grid shows it over the photo)
  */
 export function priceDisplayHtml(offer, opts = {}) {
+  const showBadge = opts.showBadge !== false;
   const variant = opts.variant === "hero" ? "hero" : "card";
   const current = formatPrice(offer.price);
   const originalNum = Number(offer.original_price);
   const hasOriginal =
     Number.isFinite(originalNum) && originalNum > Number(offer.price);
-  const badge = formatDiscountBadge(offer.discount_percent);
+  const badge = showBadge ? formatDiscountBadge(offer.discount_percent) : "";
 
   if (!hasOriginal) {
     const cls = variant === "hero" ? "price-big" : "price";
@@ -179,7 +180,7 @@ export function formatDate(iso) {
 export const SITE_BRAND = "Ofertas Mateus & Evelyn";
 
 /** Cache-busting do /site.css: subir este número a cada mudança no CSS. */
-const SITE_CSS_VERSION = 2;
+const SITE_CSS_VERSION = 4;
 
 /**
  * Shared page header. Optional `subLink`: { href, label } for right-side nav.

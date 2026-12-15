@@ -11,6 +11,7 @@
 
 import {
   escapeHTML,
+  formatDiscountBadge,
   marketplaceLabel,
   formatDate,
   htmlPage,
@@ -35,13 +36,14 @@ export async function onRequestGet(context) {
   const cardsHTML = offers.length
     ? offers.map(cardHTML).join("\n")
     : `<div class="empty">
-         <h2>Nenhuma oferta ainda</h2>
-         <p>Volte em breve — estamos buscando as melhores ofertas pra voce!</p>
+         <h2>Nenhuma oferta no momento</h2>
+         <p>Volte daqui a pouco: estamos buscando as melhores ofertas para você.</p>
        </div>`;
 
   const body = `
 ${siteHeaderHtml()}
 <main class="main" id="main">
+  <h1 class="sr-only">Ofertas</h1>
   <div class="grid">
     ${cardsHTML}
   </div>
@@ -61,7 +63,8 @@ ${siteFooterHtml()}`;
 function cardHTML(offer) {
   const slug = escapeHTML(offer.slug);
   const title = escapeHTML(offer.title || "Oferta");
-  const priceHtml = priceDisplayHtml(offer, { variant: "card" });
+  const priceHtml = priceDisplayHtml(offer, { variant: "card", showBadge: false });
+  const badge = formatDiscountBadge(offer.discount_percent);
   const mkt = marketplaceLabel(offer.marketplace);
   const img = offer.image_url
     ? `<img src="${escapeHTML(offer.image_url)}" alt="${title}" loading="lazy">`
@@ -70,13 +73,15 @@ function cardHTML(offer) {
   return `
   <article class="card">
     <a href="/oferta/${slug}">
-      <div class="img-wrap">${img}</div>
+      <div class="img-wrap">
+        ${img}
+        ${badge ? `<span class="discount-badge on-img">${escapeHTML(badge)}</span>` : ""}
+        <span class="mkt">${escapeHTML(mkt)}</span>
+      </div>
       <div class="info">
         <div class="title">${title}</div>
-        <div class="meta">
-          ${priceHtml}
-          <span class="mkt">${escapeHTML(mkt)}</span>
-        </div>
+        <div class="meta">${priceHtml}</div>
+        <span class="cta">Ver oferta &rarr;</span>
       </div>
     </a>
   </article>`;
