@@ -45,19 +45,20 @@ Confira em: Workers & Pages → seu projeto → Settings → Builds & deployment
 Substitua `<PAGES_PROJECT_NAME>` e `<PRODUCTION_BRANCH>` pelos valores do seu projeto
 (nomes ficam no dashboard; **não** commite IDs ou tokens no repo):
 
+**Nunca faça deploy de `.`**: isso publica `.dev.vars` (token) e `wrangler.toml` (IDs do KV)
+como arquivos públicos. Monte antes a pasta `dist/` só com os arquivos públicos:
+
 ```bash
 cd site
-wrangler pages deploy . \
+bash scripts/build-dist.sh
+npx wrangler pages deploy dist \
   --project-name <PAGES_PROJECT_NAME> \
   --branch <PRODUCTION_BRANCH> \
   --commit-dirty=true
 ```
 
-PowerShell (uma linha):
-
-```powershell
-wrangler pages deploy . --project-name <PAGES_PROJECT_NAME> --branch <PRODUCTION_BRANCH> --commit-dirty=true
-```
+(O wrangler lê `functions/` da pasta atual; por isso rode de dentro de `site/`.)
+Depois do deploy, confira que `/.dev.vars` e `/wrangler.toml` dão 404 no site.
 
 Confirme no dashboard que o deploy aparece como **Production**, não Preview. Alternativa:
 promover um preview recente pelo painel (Promote to production).

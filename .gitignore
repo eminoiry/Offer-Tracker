@@ -19,6 +19,7 @@ data/
 site/.wrangler/
 site/node_modules/
 site/public/_data/
+site/dist/
 site/.dev.vars
 # contem IDs reais da conta Cloudflare; usar wrangler.example.toml
 site/wrangler.toml
