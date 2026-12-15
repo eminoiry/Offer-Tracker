@@ -16,7 +16,8 @@
 import {
   escapeHTML,
   marketplaceLabel,
-  formatDate,
+  formatDateTime,
+  formatPrice,
   htmlPage,
   offerOgMetaTags,
   priceDisplayHtml,
@@ -43,29 +44,38 @@ export async function onRequestGet(context) {
   const title = escapeHTML(offer.title || "Oferta");
   const priceHtml = priceDisplayHtml(offer, { variant: "hero" });
   const mkt = marketplaceLabel(offer.marketplace);
-  const date = formatDate(offer.created_at);
+  const inMkt = `${mkt === "Mercado Livre" ? "no" : "na"} ${mkt}`; // "no Mercado Livre" / "na Shopee"
+  const date = formatDateTime(offer.created_at);
+  const saving = Number(offer.original_price) - Number(offer.price);
+  const savingHtml = saving > 0
+    ? `<p class="save">Você economiza ${escapeHTML(formatPrice(saving))}</p>`
+    : "";
   const affiliate = escapeHTML(offer.affiliate_url || offer.affiliate_link || "#");
   const img = offer.image_url
     ? `<img src="${escapeHTML(offer.image_url)}" alt="${title}">`
     : "";
 
   const body = `
-${siteHeaderHtml({ href: "/", label: "Ver todas as ofertas" })}
+${siteHeaderHtml()}
 <main class="main" id="main">
+  <a class="back" href="/">&larr; Todas as ofertas</a>
   <article>
     <div class="offer-hero">
       <div class="img-wrap">${img}</div>
       <div class="details">
-        <span class="mkt-tag">${escapeHTML(mkt)}</span>
         <h1>${title}</h1>
-        ${priceHtml}
-        ${date ? `<p style="color:var(--muted);margin-bottom:1.5rem;font-size:.85rem">Publicado em ${date}</p>` : ""}
-        <div class="actions">
-          <a class="btn btn-primary" href="${affiliate}" target="_blank" rel="noopener">
-            Comprar agora
-          </a>
-          <a class="btn btn-secondary" href="/">Ver mais ofertas</a>
+        <p class="sold-by">Vendido ${escapeHTML(inMkt)}</p>
+        <div class="pricebox">
+          ${priceHtml}
+          ${savingHtml}
         </div>
+        <a class="btn btn-primary btn-block" href="${affiliate}" target="_blank" rel="noopener">
+          Comprar agora ${escapeHTML(inMkt)} &#8599;
+        </a>
+        <ul class="trust">
+          ${date ? `<li>Oferta encontrada em ${date} (o preço pode mudar na loja)</li>` : ""}
+          <li>Você finaliza a compra no site da loja</li>
+        </ul>
       </div>
     </div>
   </article>
@@ -85,19 +95,19 @@ ${siteFooterHtml()}`;
 
 function notFound() {
   const body = `
-${siteHeaderHtml({ href: "/", label: "Voltar" })}
+${siteHeaderHtml()}
 <main class="main" id="main">
   <div class="not-found">
-    <h2>Oferta nao encontrada ou expirada</h2>
+    <h2>Oferta não encontrada ou expirada</h2>
     <p style="color:var(--muted);margin-bottom:1.5rem">
-      Essa oferta pode ter sido removida ou o link esta incorreto.
+      Essa oferta pode ter sido removida ou o link está incorreto.
     </p>
     <a class="btn btn-primary" href="/">Ver ofertas</a>
   </div>
 </main>
 ${siteFooterHtml()}`;
 
-  return new Response(htmlPage("Oferta nao encontrada", body), {
+  return new Response(htmlPage("Oferta não encontrada", body), {
     status: 404,
     headers: { "content-type": "text/html;charset=utf-8" },
   });

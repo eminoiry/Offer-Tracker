@@ -105,7 +105,19 @@ a{color:inherit;text-decoration:none}
 .offer-hero .details{flex:1;min-width:260px}
 .offer-hero h1{font-size:clamp(1.3rem,2.6vw,1.75rem);line-height:1.2;letter-spacing:-.02em;margin-bottom:.5rem}
 .offer-hero .price-big{font-size:2.2rem;font-weight:700;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums}
+.offer-hero .price-block--hero{margin:0}
 .offer-hero .price-block--hero .price-original{font-size:.95rem}
+.sold-by{color:var(--muted);font-size:.85rem;margin-bottom:1rem}
+.pricebox{
+  margin:0 0 1.1rem;padding:16px 18px;background:var(--surface);
+  border:1px solid var(--hair);border-radius:var(--radius);
+}
+.pricebox .save{color:var(--ok);font-weight:600;font-size:.9rem;margin-top:.3rem}
+.back{display:inline-block;color:var(--muted);font-size:.9rem;margin-bottom:14px}
+.back:hover{color:var(--text)}
+.btn-block{display:flex;width:100%}
+.trust{list-style:none;margin-top:1rem;display:grid;gap:6px;color:var(--muted);font-size:.88rem}
+.trust li::before{content:"✓ ";color:var(--ok);font-weight:700}
 .offer-hero .mkt-tag{
   display:inline-block;font-size:.78rem;color:var(--muted);
   background:var(--surface-2);padding:3px 11px;border-radius:999px;margin-bottom:.9rem;

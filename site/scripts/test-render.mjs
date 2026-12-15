@@ -9,6 +9,7 @@ import {
   homeOgMetaTags,
   metaTagsHtml,
   siteHeaderHtml,
+  formatDateTime,
 } from "../functions/_shared/render.js";
 
 function assert(cond, msg) {
@@ -71,5 +72,12 @@ assert(header.includes('class="brand-text"'), "header: brand text");
 
 const headerLp = siteHeaderHtml({ href: "/", label: "Ver todas" });
 assert(headerLp.includes("Ver todas"), "header: sub link");
+
+// Data/hora em horário de Brasília (UTC-3)
+assert(
+  formatDateTime("2026-12-14T23:05:00Z") === "14/12/2026 às 20:05",
+  "formatDateTime: expected Brasilia time",
+);
+assert(formatDateTime("") === "" && formatDateTime("lixo") === "", "formatDateTime: invalid input");
 
 console.log("test-render.mjs: all assertions passed");

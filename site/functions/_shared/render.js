@@ -173,6 +173,20 @@ export function formatDate(iso) {
   }
 }
 
+/** Format an ISO-8601 timestamp as "DD/MM/YYYY às HH:MM" in Brasília time. */
+export function formatDateTime(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(d);
+  const p = Object.fromEntries(parts.map((x) => [x.type, x.value]));
+  return `${p.day}/${p.month}/${p.year} às ${p.hour}:${p.minute}`;
+}
+
 // ---------------------------------------------------------------------------
 // Site branding (public Cloudflare Pages only)
 // ---------------------------------------------------------------------------
@@ -180,7 +194,7 @@ export function formatDate(iso) {
 export const SITE_BRAND = "Ofertas Mateus & Evelyn";
 
 /** Cache-busting do /site.css: subir este número a cada mudança no CSS. */
-const SITE_CSS_VERSION = 4;
+const SITE_CSS_VERSION = 5;
 
 /**
  * Shared page header. Optional `subLink`: { href, label } for right-side nav.
