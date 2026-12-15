@@ -14,7 +14,8 @@ wrangler pages dev .                     # http://localhost:8788
 Dados de teste:
 
 ```bash
-powershell -File scripts/seed-local.ps1
+powershell -File scripts/seed-local.ps1   # Windows
+bash scripts/seed-local.sh                # Mac/Linux (6 ofertas, KV local; sem instalar: usa npx wrangler)
 ```
 
 Smoke test de render (preço riscado, OG tags, favicon no HTML):
