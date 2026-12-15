@@ -54,7 +54,7 @@ assert(og.includes('name="twitter:card"'), "twitter card");
 
 const page = htmlPage("LP", "<main></main>", og);
 assert(page.includes('rel="icon"'), "favicon link");
-assert(page.includes("/favicon.svg"), "favicon path");
+assert(page.includes("/favicon.png"), "favicon path");
 assert(page.includes('property="og:title"'), "og in page head");
 
 const home = htmlPage("Ofertas", "<main></main>", homeOgMetaTags("https://site.example/"));
@@ -67,7 +67,7 @@ assert(escaped.includes("A &amp; B"), "meta escape ampersand");
 
 const header = siteHeaderHtml();
 assert(header.includes('class="header-logo"'), "header: logo class");
-assert(header.includes('src="/favicon.svg"'), "header: favicon path");
+assert(header.includes('src="/favicon.png"'), "header: favicon path");
 assert(header.includes('class="brand-text"'), "header: brand text");
 
 const headerLp = siteHeaderHtml({ href: "/", label: "Ver todas" });

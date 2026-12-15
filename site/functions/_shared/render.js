@@ -207,7 +207,7 @@ export function siteHeaderHtml(subLink) {
   return `
 <header class="header">
   <a class="brand" href="/">
-    <img class="header-logo" src="/favicon.svg" alt="" width="32" height="32">
+    <img class="header-logo" src="/favicon.png" alt="" width="32" height="32">
     <span class="brand-text">${brandAlt}</span>
   </a>
   ${sub}
@@ -238,7 +238,8 @@ export function htmlPage(title, children, headExtra = "") {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHTML(title)} — ${escapeHTML(SITE_BRAND)}</title>
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.png" type="image/png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="stylesheet" href="/site.css?v=${SITE_CSS_VERSION}">${extra}
 </head>
 <body>

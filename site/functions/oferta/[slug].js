@@ -6,7 +6,7 @@
  *
  * KV binding: OFFERS_KV (configured in wrangler.toml).
  * KV key: "offer:<slug>" — JSON object with all offer fields including
- *   affiliate_link.
+ *   affiliate_url (older entries may still carry affiliate_link).
  *
  * IMPORTANT business rule: the "Comprar" <a href> must be a plain link
  * (target="_blank") so the browser records the Referer when navigating to
@@ -50,7 +50,7 @@ export async function onRequestGet(context) {
   const savingHtml = saving > 0
     ? `<p class="save">Você economiza ${escapeHTML(formatPrice(saving))}</p>`
     : "";
-  const affiliate = escapeHTML(offer.affiliate_url || offer.affiliate_link || "#");
+  const affiliate = escapeHTML(offer.affiliate_url || offer.affiliate_link /* legacy */ || "#");
   const img = offer.image_url
     ? `<img src="${escapeHTML(offer.image_url)}" alt="${title}">`
     : "";
@@ -85,7 +85,11 @@ ${siteFooterHtml()}`;
   const pageUrl = requestPageUrl(context.request);
   const headExtra = offerOgMetaTags(offer, pageUrl);
   return new Response(htmlPage(offer.title || "Oferta", body, headExtra), {
-    headers: { "content-type": "text/html;charset=utf-8" },
+    headers: {
+      "content-type": "text/html;charset=utf-8",
+      // 1 min no navegador: ofertas mudam algumas vezes ao dia, remoções aparecem logo.
+      "cache-control": "public, max-age=60",
+    },
   });
 }
 

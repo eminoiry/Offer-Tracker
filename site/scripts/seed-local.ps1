@@ -1,15 +1,10 @@
-# seed-local.ps1 - Injeta dados de teste no KV local e em arquivos estaticos.
+# seed-local.ps1 - Injeta dados de teste no KV local.
 #
 # Uso:
 #   cd site
 #   .\scripts\seed-local.ps1
 #
-# Faz duas coisas:
-#   1. Escreve no KV local (wrangler kv key put --local)
-#   2. Copia os JSONs para public/_data/ (fallback pra pages dev)
-#
-# Isso garante que o site funcione mesmo quando pages dev nao consegue
-# ler do KV local corretamente.
+# Escreve no KV local (wrangler kv key put --local). Nao cria arquivos em public/.
 
 $ErrorActionPreference = "Stop"
 
@@ -21,23 +16,7 @@ Write-Host "=== Offer Tracker - Seed Local ===" -ForegroundColor Cyan
 Write-Host ""
 
 # ------------------------------------------------------------------
-# 1. Copiar JSONs para public/_data/ (fallback estatico)
-# ------------------------------------------------------------------
-
-Write-Host "Copiando JSONs para public/_data/..." -ForegroundColor Yellow
-
-New-Item -ItemType Directory -Path "public\_data\offer" -Force | Out-Null
-
-Copy-Item "scripts\test-offers-recent.json" "public\_data\offers-recent.json" -Force
-Copy-Item "scripts\test-offer-escova.json"   "public\_data\offer\escova-mondial.json" -Force
-Copy-Item "scripts\test-offer-fone.json"     "public\_data\offer\fone-bluetooth.json" -Force
-
-Write-Host "  -> public/_data/offers-recent.json" -ForegroundColor DarkGray
-Write-Host "  -> public/_data/offer/escova-mondial.json" -ForegroundColor DarkGray
-Write-Host "  -> public/_data/offer/fone-bluetooth.json" -ForegroundColor DarkGray
-
-# ------------------------------------------------------------------
-# 2. Inserir no KV local (backup, caso pages dev leia do KV)
+# Inserir no KV local
 # ------------------------------------------------------------------
 
 Write-Host ""

@@ -1,0 +1,8 @@
+# Cloudflare Pages: cabeçalhos dos arquivos estáticos (as páginas HTML definem os próprios).
+# /site.css é versionado por ?v= (SITE_CSS_VERSION em render.js), então pode ficar em cache por 1 ano.
+/site.css
+  Cache-Control: public, max-age=31536000, immutable
+/favicon.png
+  Cache-Control: public, max-age=86400
+/apple-touch-icon.png
+  Cache-Control: public, max-age=86400

@@ -5,7 +5,7 @@
  * KV binding: OFFERS_KV (configured in wrangler.toml).
  * KV key: "offers:recent" — JSON array of up to 100 offer objects.
  *
- * Offer shape (NO affiliate_link on the grid — that only appears on the LP):
+ * Offer shape (NO affiliate_url on the grid — that only appears on the LP):
  *   { slug, marketplace, title, price, image_url, created_at }
  */
 
@@ -13,7 +13,6 @@ import {
   escapeHTML,
   formatDiscountBadge,
   marketplaceLabel,
-  formatDate,
   htmlPage,
   homeOgMetaTags,
   priceDisplayHtml,
@@ -52,7 +51,11 @@ ${siteFooterHtml()}`;
 
   const headExtra = homeOgMetaTags(requestPageUrl(context.request));
   return new Response(htmlPage("Ofertas", body, headExtra), {
-    headers: { "content-type": "text/html;charset=utf-8" },
+    headers: {
+      "content-type": "text/html;charset=utf-8",
+      // 1 min no navegador: ofertas mudam algumas vezes ao dia, remoções aparecem logo.
+      "cache-control": "public, max-age=60",
+    },
   });
 }
 
